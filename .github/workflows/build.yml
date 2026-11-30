@@ -35,7 +35,7 @@ jobs:
         target: ["pi0", "pi2", "pi02w", "pi4"]
     steps:
       - name: checkout bigsigner-os
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: BigSigner/bigsigner-os
           ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.os-ref || 'main' }}
@@ -44,7 +44,7 @@ jobs:
           fetch-depth: 1
 
       - name: checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: main
           path: bigsigner-os/opt/rootfs-overlay/opt
@@ -55,7 +55,7 @@ jobs:
           echo "builder_hash=$(git -C bigsigner-os rev-parse --short HEAD)" | tee -a "$GITHUB_ENV"
 
       - name: restore build cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         # Buildroot's download dir and compiler cache. A hit skips most of the download and recompile.
         with:
           path: |
@@ -100,7 +100,7 @@ jobs:
           sha256sum *.img
 
       - name: upload images
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: bigsigner_os_images-${{ matrix.target }}
           path: bigsigner-os/images/*.img
@@ -113,7 +113,7 @@ jobs:
     needs: build
     steps:
       - name: download images
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: images
 
@@ -131,7 +131,7 @@ jobs:
           sha256sum *.img > "bigsigner_os.${{ env.source_hash }}.sha256"
 
       - name: upload checksums
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: bigsigner_os_images_sha256
           path: images/*.sha256
