@@ -843,7 +843,8 @@ class GpgUI:
     def add_output(self, text, *, fill=INK, checksums=False):
         for line in text.splitlines():
             color = RED if checksums and re.search(r"\bFAILED\b", line) else fill
-            self.add_text(line, fill=color, size=28, mono=True)
+            # A translated sentence uses the body font. Command output stays monospace.
+            self.add_text(line, fill=color, size=28, mono=t(line) == line)
 
     def build_keys(self, *, summary=False):
         self._key_cards(self.outcome.keys, summary=summary, open_cards=summary)

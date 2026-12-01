@@ -102,6 +102,33 @@ _DURATION = re.compile(
     r"(?:, \d+ (?:hours?|minutes?|seconds?))*$"
 )
 _KEY_NOTE = re.compile(r"fingerprint \(([0-9a-fA-F]+)\) is not displayed")
+_CHECK_STEP = re.compile(r"^(Checking input|Checking output|Parsing input) (\d+) of (\d+)$")
+_EXIT_STATUS = re.compile(r"^(success|failure) \((\d+)\)$")
+_WRITTEN_FILE = re.compile(r'^The (encrypted|decrypted) file "(.*)" was written\.$')
+_QR_GUIDE = re.compile(
+    r"^This (file|key) is large and has been "
+    r"(compressed to 1 QR code|split over (\d+) QR codes?)\. "
+    r"Save the content of each QR code in a file\. "
+    r"Name them file-part-00, file-part-01, and so on, starting with the first QR code\. "
+    r"On a Mac or Linux, run:$"
+)
+_NOTICE_PARTS = (
+    "This passphrase starts or ends with a space. Another wallet may not reproduce it.",
+    "The import named only receive addresses. Change addresses were assumed as well.",
+    "The import named only change addresses. Receive addresses were assumed as well.",
+    "External keys derived from this seed were removed.",
+    "Another wallet may not reproduce this passphrase.",
+    "The multisig wallet was added successfully.",
+    "The watch-only key was added successfully.",
+    "BIP85 child seed was added successfully.",
+    "The wallet was added successfully.",
+    "The seed was added successfully.",
+)
+_STEP_NAME = {
+    "Checking input": "בדיקת קלט",
+    "Checking output": "בדיקת פלט",
+    "Parsing input": "קריאת קלט",
+}
 _ROLE_SPLIT = re.compile(r", and | and |, ")
 _ROLES = {"Signing": "חתימה", "Encryption": "הצפנה", "Authentication": "הזדהות"}
 _UNITS = {
@@ -404,6 +431,33 @@ def t(text: str) -> str:
         )
     if _DURATION.fullmatch(text):
         return _duration(text)
+    step = _CHECK_STEP.fullmatch(text)
+    if step:
+        return f"{_STEP_NAME[step.group(1)]} {step.group(2)} מתוך {step.group(3)}"
+    status = _EXIT_STATUS.fullmatch(text)
+    if status:
+        word = "הצלחה" if status.group(1) == "success" else "כישלון"
+        return f"{word} ({status.group(2)})"
+    written = _WRITTEN_FILE.fullmatch(text)
+    if written:
+        kind = "המוצפן" if written.group(1) == "encrypted" else "המפוענח"
+        return f"הקובץ {kind} {_ltr(written.group(2))} נכתב."
+    guide = _QR_GUIDE.fullmatch(text)
+    if guide:
+        subject = "הקובץ" if guide.group(1) == "file" else "המפתח"
+        if guide.group(2).startswith("compressed"):
+            how = "כווץ לקוד QR אחד"
+        elif guide.group(3) == "1":
+            how = "פוצל לקוד QR אחד"
+        else:
+            how = f"פוצל ל-{guide.group(3)} קודי QR"
+        names = _ltr("file-part-00, file-part-01")
+        return (
+            f"{subject} גדול ו{how}. "
+            "יש לשמור את התוכן של כל קוד QR בקובץ. "
+            f"יש לקרוא להם {names}, וכן הלאה, החל מקוד ה-QR הראשון. "
+            "ב-Mac או ב-Linux יש להריץ:"
+        )
     if text.startswith("Different wallets may display the key expression"):
         fingerprint = _KEY_NOTE.search(text)
         shown = _ltr(fingerprint.group(1)) if fingerprint else ""
@@ -416,6 +470,41 @@ def t(text: str) -> str:
             "וכן מציג את אותו ערך xpub/zpub/Zpub."
         )
     return text
+
+
+def translate_notice(text: str) -> str:
+    """Translate a notice that joins several English sentences.
+
+    Each known sentence is translated on its own. A remainder, such as a
+    wallet name plus one of those sentences, is translated after the known
+    sentences are taken off both ends.
+    """
+    if _language != "he" or not text:
+        return text
+    direct = t(text)
+    if direct != text:
+        return direct
+    sentences = sorted(_NOTICE_PARTS, key=len, reverse=True)
+    prefix: list[str] = []
+    suffix: list[str] = []
+    remaining = text
+    while remaining:
+        head = next((sentence for sentence in sentences if remaining.startswith(sentence)), None)
+        if head:
+            prefix.append(t(head))
+            remaining = remaining[len(head):].lstrip()
+            continue
+        tail = next(
+            (sentence for sentence in sentences if remaining.endswith(sentence) and len(remaining) > len(sentence)),
+            None,
+        )
+        if tail:
+            suffix.append(t(tail))
+            remaining = remaining[: -len(tail)].rstrip()
+            continue
+        prefix.append(t(remaining))
+        break
+    return " ".join(prefix + list(reversed(suffix)))
 
 
 def has_hebrew(text: str) -> bool:

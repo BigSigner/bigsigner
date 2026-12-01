@@ -57,7 +57,7 @@ from ..sdcard import (
     SdError, child_path, disk_usage, file_exists, human_bytes, list_folder,
     parent_path, read_bytes, read_text, write_bytes, write_text,
 )
-from ..i18n import display, english_layout, has_hebrew, hebrew, hebrew_layout, language_name, set_language, t
+from ..i18n import display, english_layout, has_hebrew, hebrew, hebrew_layout, language_name, set_language, t, translate_notice
 from ..licenses import NOTICES
 from ..settings_file import SettingsRejected, load_initial, save_language
 from ..seedqr import compact_bytes
@@ -2720,7 +2720,7 @@ class App:
     def _entropy_flow(self, frame: Frame, words: list[str], paint: bool, offset: int = 0) -> int:
         """The backup warning, the word cards, then Continue. Nothing is pinned to the bottom."""
         intro = "Write these words down. They stay in memory only until the device is turned off."
-        lines = wrap(frame.draw, intro, font(TITLE_SIZE), WIDTH - 2 * MARGIN) or [""]
+        lines = wrap(frame.draw, t(intro), font(TITLE_SIZE), WIDTH - 2 * MARGIN) or [""]
         y = HEADER + 12
         if paint:
             frame.text(intro, MARGIN, y - offset, size=TITLE_SIZE)
@@ -7393,7 +7393,7 @@ class App:
         frame.header("Verify QR Code", "back")
 
     def _notice_text(self) -> str:
-        return t(self.notice)
+        return translate_notice(self.notice)
 
     def _notice_layout(self, frame: Frame):
         face = font(TITLE_SIZE)
@@ -8379,19 +8379,21 @@ class App:
         The status is centered vertically. The bar stays a fixed distance from
         the bottom so wrapping text does not move it.
         """
-        message = self.psbt_progress_text or "Loading transaction\u2026"
+        message = t(self.psbt_progress_text or "Loading transaction\u2026")
         face = font(BODY_SIZE)
-        lines = wrap(frame.draw, message, face, WIDTH - 2 * MARGIN)
+        lines = wrap(frame.draw, message, face, WIDTH - 2 * MARGIN) or [""]
+        rtl = hebrew_layout(message)
         bar_h = 28
         bar_bottom = HEIGHT - 110
         bar_top = bar_bottom - bar_h
         text_h = len(lines) * (BODY_SIZE + 8)
         y = max(MARGIN, (HEIGHT - text_h) // 2)
         for line in lines:
-            width = frame.draw.textlength(line, font=face)
+            shown = display(line, base="R") if rtl else line
+            width = frame.draw.textlength(shown, font=face)
             x = (WIDTH - width) / 2
-            frame.draw.text((x, y), line, font=face, fill=INK)
-            frame.mark(line, frame.draw.textbbox((x, y), line, font=face))
+            frame.draw.text((x, y), shown, font=face, fill=INK)
+            frame.mark(line, frame.draw.textbbox((x, y), shown, font=face))
             y += BODY_SIZE + 8
         left = MARGIN
         right = WIDTH - MARGIN

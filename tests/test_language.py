@@ -4,7 +4,7 @@ import json
 
 from bigsigner import sdcard
 from bigsigner.bidi import get_display
-from bigsigner.i18n import display, set_language, t
+from bigsigner.i18n import display, set_language, t, translate_notice
 from bigsigner.settings_file import KIND, load_initial, save_language
 from bigsigner.ui.app import App
 from bigsigner.ui.canvas import BODY_SIZE, HEADER, HEIGHT, MARGIN, WIDTH, Frame, Icons
@@ -474,6 +474,24 @@ def test_remaining_screens_and_popups_are_hebrew():
     )
     assert "aabbccdd" in note
     assert note.startswith("ארנקים שונים")
+    assert t("Write these words down. They stay in memory only until the device is turned off.") == (
+        "יש לרשום את מילות המפתח האלה. הן נשארות בזיכרון רק עד כיבוי המכשיר."
+    )
+    assert t("Error loading key") == "שגיאה בטעינת מפתח"
+    assert t("The fee rate is above 200 sat/vB.") == "שער העמלה גבוה מ-200 sat/vB."
+    assert t("The file could not be signed.") == "לא ניתן היה לחתום על הקובץ."
+    assert t("Checking input 2 of 4") == "בדיקת קלט 2 מתוך 4"
+    assert t("success (0)") == "הצלחה (0)"
+    written = t('The encrypted file "notes.txt" was written.')
+    assert "notes.txt" in written
+    assert written.startswith("הקובץ המוצפן")
+    joined = translate_notice(
+        "The seed was added successfully. External keys derived from this seed were removed. "
+        "Another wallet may not reproduce this passphrase."
+    )
+    assert joined.startswith("מילות המפתח נוספו בהצלחה.")
+    assert "הוסרו" in joined
+    assert "ארנק אחר" in joined
 
 
 def test_seed_entry_placeholder_checksum_and_ok_are_hebrew():
@@ -496,3 +514,29 @@ def test_seed_entry_placeholder_checksum_and_ok_are_hebrew():
     app.screen = "load-error"
     app.render()
     assert _one(app.hits, "אישור")["action"] == "load-error-ok"
+
+
+def test_the_backup_paragraph_and_progress_status_are_hebrew():
+    set_language("he")
+    app = App()
+    set_language("he")
+    app.pending_mnemonic = " ".join(WORDS)
+    app.screen = "entropy"
+    app.render()
+    intro = [item for item in app.texts if item["text"].startswith("יש לרשום")]
+    assert intro
+    intro_bottom = max(item["box"][3] for item in intro)
+    assert intro_bottom > HEADER
+    assert min(item["box"][2] for item in intro) >= WIDTH - MARGIN - 8
+    app.screen = "psbt-progress"
+    app.psbt_progress_text = "Checking input 2 of 4"
+    app.render()
+    status = next(item for item in app.texts if item["text"].startswith("בדיקת קלט"))
+    assert abs((_box(status)[0] + _box(status)[2]) / 2 - WIDTH / 2) <= 8
+    assert _box(status)[3] < HEIGHT - 138
+    app.screen = "fs-burn-progress"
+    app.fs.burn_status = "Copying the image\u2026"
+    app.render()
+    copying = next(item for item in app.texts if item["text"].startswith("העתקת התמונה"))
+    assert abs((_box(copying)[0] + _box(copying)[2]) / 2 - WIDTH / 2) <= 8
+    assert _box(copying)[3] < HEIGHT - 138

@@ -605,19 +605,21 @@ class FileSystemUI:
             self.app.back.pop()
 
     def burn_progress(self, frame):
-        message = self.burn_status or "Preparing the image\u2026"
+        message = t(self.burn_status or "Preparing the image\u2026")
         face = font(BODY_SIZE)
         lines = wrap(frame.draw, message, face, WIDTH - 2 * MARGIN) or [""]
+        rtl = hebrew_layout(message)
         bar_h = 28
         bar_bottom = HEIGHT - 110
         bar_top = bar_bottom - bar_h
         text_h = len(lines) * (BODY_SIZE + 8)
         y = max(MARGIN, (HEIGHT - text_h) // 2)
         for line in lines:
-            width = frame.draw.textlength(line, font=face)
+            shown = display(line, base="R") if rtl else line
+            width = frame.draw.textlength(shown, font=face)
             x = (WIDTH - width) / 2
-            frame.draw.text((x, y), line, font=face, fill=INK)
-            frame.mark(line, frame.draw.textbbox((x, y), line, font=face))
+            frame.draw.text((x, y), shown, font=face, fill=INK)
+            frame.mark(line, frame.draw.textbbox((x, y), shown, font=face))
             y += BODY_SIZE + 8
         left, right = MARGIN, WIDTH - MARGIN
         frame.draw.rounded_rectangle((left, bar_top, right, bar_bottom), radius=10, outline=LINE, width=2, fill=WHITE)
