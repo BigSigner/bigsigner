@@ -1,27 +1,39 @@
-"""English and Hebrew UI strings, and visual order for Hebrew.
+"""UI strings for each language, and visual order for Hebrew.
 
-The catalog matches a whole label. A sentence that is not listed stays in
-English. User content is not passed through ``t`` or ``display``.
+Each file in ``resources/bigsigner-translations`` is one language, named by its
+code. The catalog matches a whole label. A sentence that is not listed stays
+in English. User content is not passed through ``t`` or ``display``.
 """
 
 import json
 import re
+from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
 
 from .bidi import get_display
 
-_CATALOG = json.loads(
-    (Path(__file__).resolve().parent / "resources" / "bigsigner-translations" / "he.json").read_text(
-        encoding="utf-8"
-    )
-)
+_TRANSLATIONS = Path(__file__).resolve().parent / "resources" / "bigsigner-translations"
+
+
+def _load_catalogs() -> dict[str, dict[str, str]]:
+    catalogs: dict[str, dict[str, str]] = {}
+    for path in sorted(_TRANSLATIONS.glob("*.json")):
+        catalogs[path.stem] = json.loads(path.read_text(encoding="utf-8"))
+    return catalogs
+
+
+_CATALOG = _load_catalogs()
 _language = "en"
-_WORDS_SEED = re.compile(r"^(\d+) Words Seed(?: \+ Passphrase(\d+))?$")
-_WORD_COUNT = re.compile(r"^(\d+) Words$")
+_COUNT_WORDS_SEED = re.compile(r"^Words Seed(?: \+ Passphrase(\d+))?$")
+_COUNT_PSBT = re.compile(r"^(Input|Inputs|Output|Outputs|Change Output|Change Outputs)$")
+_COUNT_MUST_SIGN = re.compile(r"^of (\d+) must sign$")
+_COUNT_DURATION = re.compile(
+    r"^(?:blocks?|hours?|minutes?|seconds?)"
+    r"(?:, \d+ (?:hours?|minutes?|seconds?))*$"
+)
 _WORD_PROGRESS = re.compile(r"^Word (\d+) of (\d+)$")
 _SEED_PASS = re.compile(r"^(.+\u2026) \+ Passphrase(\d+)$")
-_PSBT_COUNT = re.compile(r"^(\d+) (Input|Inputs|Output|Outputs|Change Output|Change Outputs)$")
 _INPUT_NUMBER = re.compile(r"^Input #(\d+)$")
 _CONFIRMED_ON = re.compile(r"^Confirmed On (\d+) Other Hardware Wallets$")
 _LOAD_KEYS = re.compile(
@@ -41,7 +53,6 @@ _VERIFY_ALL = re.compile(
 )
 _DICE = re.compile(r"^Dice (\d+)/(\d+)$")
 _COINS = re.compile(r"^Coins (\d+)/(\d+)$")
-_MUST_SIGN = re.compile(r"^(\d+) of (\d+) must sign$")
 _DELETE_NAMED = re.compile(r'^Delete "(.*)"\?$')
 _REPLACE_NAMED = re.compile(r'^Replace "(.*)"\?$')
 _SAVED = re.compile(r"^Saved (.+)\.$")
@@ -97,10 +108,7 @@ _SIG_NONE = re.compile(
 _SIG_SOME = re.compile(
     r"^Each input already has (\d+) signatures?\. (\d+) additional signatures? (?:is|are) required to complete this (\d+)-of-(\d+) wallet\.$"
 )
-_DURATION = re.compile(
-    r"^(?:\d+ (?:blocks?|hours?|minutes?|seconds?))"
-    r"(?:, \d+ (?:hours?|minutes?|seconds?))*$"
-)
+_KEY_EXPR = re.compile(r"^Different wallets may display the key expression.*", re.S)
 _KEY_NOTE = re.compile(r"fingerprint \(([0-9a-fA-F]+)\) is not displayed")
 _CHECK_STEP = re.compile(r"^(Checking input|Checking output|Parsing input) (\d+) of (\d+)$")
 _EXIT_STATUS = re.compile(r"^(success|failure) \((\d+)\)$")
@@ -158,7 +166,7 @@ def get_language() -> str:
 
 def set_language(code: str) -> None:
     global _language
-    if code not in ("en", "he"):
+    if code != "en" and code not in _CATALOG:
         raise ValueError(code)
     _language = code
 
@@ -215,261 +223,294 @@ def _relative_extra(extra: str | None) -> str:
     return ""
 
 
-def t(text: str) -> str:
-    """The Hebrew label when this session is in Hebrew and the whole string is listed.
+def _qr_guide(guide: re.Match[str]) -> str:
+    subject = "הקובץ" if guide.group(1) == "file" else "המפתח"
+    if guide.group(2).startswith("compressed"):
+        how = "כווץ לקוד QR אחד"
+    elif guide.group(3) == "1":
+        how = "פוצל לקוד QR אחד"
+    else:
+        how = f"פוצל ל-{guide.group(3)} קודי QR"
+    names = _ltr("file-part-00, file-part-01")
+    return (
+        f"{subject} גדול ו{how}. "
+        "יש לשמור את התוכן של כל קוד QR בקובץ. "
+        f"יש לקרוא להם {names}, וכן הלאה, החל מקוד ה-QR הראשון. "
+        "ב-Mac או ב-Linux יש להריץ:"
+    )
 
-    A word count such as ``12 Words``, ``12 Words Seed``, and ``Word 3 of 24``
-    follows the same wording, because the number is part of the label.
-    """
-    if _language != "he":
-        return text
-    found = _CATALOG.get(text)
-    if found is not None:
-        return found
-    count = _WORD_COUNT.fullmatch(text)
-    if count:
-        return f"{count.group(1)} מילים"
-    words = _WORDS_SEED.fullmatch(text)
-    if words:
-        line = f"מכיל {words.group(1)} מילות מפתח"
-        if words.group(2):
-            line += f" + ביטוי סודי נוסף {words.group(2)}"
-        return line
-    progress = _WORD_PROGRESS.fullmatch(text)
-    if progress:
-        return f"מילה {progress.group(1)} מתוך {progress.group(2)}"
-    seed_pass = _SEED_PASS.fullmatch(text)
-    if seed_pass:
-        return f"{seed_pass.group(1)} + ביטוי סודי נוסף {seed_pass.group(2)}"
-    counted = _PSBT_COUNT.fullmatch(text)
-    if counted:
-        return f"{counted.group(1)} {_PSBT_NOUN[counted.group(2)]}"
-    numbered = _INPUT_NUMBER.fullmatch(text)
-    if numbered:
-        return f"קלט #{numbered.group(1)}"
-    confirmed = _CONFIRMED_ON.fullmatch(text)
-    if confirmed:
-        return f"אושר ב-{confirmed.group(1)} ארנקי חומרה אחרים"
-    loading = _LOAD_KEYS.fullmatch(text)
-    if loading:
-        return (
-            f"עומדים להיטען {loading.group(1)} מפתחות חיצוניים לארנק רב-חתימות. "
-            "על השותפים לאמת באחד מארנקי החומרה שלהם אחד מהבאים:"
+
+def _key_expression(matched: re.Match[str]) -> str:
+    fingerprint = _KEY_NOTE.search(matched.string)
+    shown = _ltr(fingerprint.group(1)) if fingerprint else ""
+    return (
+        "ארנקים שונים עשויים להציג את ביטוי המפתח בצורות שונות. "
+        "חלקם מציגים את נתיב הגזירה (החלק בסוגריים []) בנפרד. "
+        "חלקם מתחילים את הנתיב ב-m/ במקום קידומת טביעת האצבע בת 8 התווים. "
+        "חלקם משתמשים בגרש (') אחרי המספרים במקום האות h. "
+        f"זה תקין אם טביעת האצבע ({shown}) לא מוצגת, כל עוד הארנק לא מציג טביעת אצבע אחרת "
+        "וכן מציג את אותו ערך xpub/zpub/Zpub."
+    )
+
+
+def _delete_extra(matched: re.Match[str]) -> str | None:
+    if matched.group(0) == "Delete this key?":
+        return None
+    parts = ["למחוק את המפתח?"]
+    if matched.group("removed"):
+        parts.append(f'הארנק "{_ltr(matched.group("removed"))}" תלוי בו ויימחק.')
+    elif matched.group("removed_n"):
+        parts.append(f"{matched.group('removed_n')} ארנקים תלויים בו ויימחקו.")
+    if matched.group("account_name"):
+        parts.append(
+            f'הארנק "{_ltr(matched.group("account_name"))}" תלוי בו ולא יוכל להשתמש באינדקס חשבון {matched.group("account")}.'
         )
-    verify_one = _VERIFY_ONE.fullmatch(text)
-    if verify_one:
-        return (
-            "יש לאמת בארנק החומרה האחר שהוא משתתף בארנק רב-חתימות "
-            f"של בדיוק {verify_one.group(1)}-מתוך-{verify_one.group(2)}, וכתובת הקבלה הראשונה שלו היא:"
-        )
-    camera_seed = _CAMERA_SEED.fullmatch(text)
-    if camera_seed:
-        return (
-            f"צילום זה יוצר {camera_seed.group(1)} מילות מפתח. "
+    elif matched.group("account_n"):
+        parts.append(f"{matched.group('account_n')} ארנקים תלויים בו ולא יוכלו להשתמש בחלק מאינדקסי החשבון.")
+    return " ".join(parts)
+
+
+
+_CHECK_STEP_PAIR = (_CHECK_STEP, lambda m: f"{_STEP_NAME[m.group(1)]} {m.group(2)} מתוך {m.group(3)}")
+_EXIT_STATUS_PAIR = (
+    _EXIT_STATUS,
+    lambda m: f"{'הצלחה' if m.group(1) == 'success' else 'כישלון'} ({m.group(2)})",
+)
+_PLACE_LINE_PAIR = (_PLACE_LINE, lambda m: f"כתובת {_kind(m.group(1))} #{m.group(2)}")
+_WRITTEN_FILE_PAIR = (
+    _WRITTEN_FILE,
+    lambda m: (
+        f"הקובץ {'המוצפן' if m.group(1) == 'encrypted' else 'המפוענח'} {_ltr(m.group(2))} נכתב."
+    ),
+)
+_QR_GUIDE_PAIR = (_QR_GUIDE, _qr_guide)
+
+# One pattern per seven-character start. A start shared by two patterns, or a
+# fixed start shorter than seven characters, is handled in _translate_hebrew_open.
+_HEBREW_PREFIX = {
+    "A multi": (_MULTISIG_LIMIT, lambda m: f"בארנק רב-חתימות יכולים להיות לכל היותר {m.group(1)} מפתחות."),
+    "Account": (
+        _ACCOUNT_LINE,
+        lambda m: (
+            f"חשבון: {_ltr(m.group(1))} ({'ברירת מחדל' if m.group(2) == 'default' else 'לא ברירת המחדל'})"
+        ),
+    ),
+    "Already": (_ALREADY_SIGNED, lambda m: f"כבר נחתם במפתח {_ltr(m.group(1))}"),
+    "Change ": _PLACE_LINE_PAIR,
+    "Checkin": _CHECK_STEP_PAIR,
+    "Confirm": (_CONFIRMED_ON, lambda m: f"אושר ב-{m.group(1)} ארנקי חומרה אחרים"),
+    "Differe": (_KEY_EXPR, _key_expression),
+    "Each in": (
+        _SIG_SOME,
+        lambda m: (
+            f"לכל קלט כבר יש {_signatures(m.group(1))}. "
+            f"{'נדרשת' if m.group(2) == '1' else 'נדרשות'} עוד {_signatures(m.group(2))} "
+            f"כדי להשלים ארנק זה, {m.group(3)} מתוך {m.group(4)}."
+        ),
+    ),
+    "Export ": (
+        _EXPORT_SUB,
+        lambda m: None if m.group(1) == "Subkey" else f"ייצוא מפתח משנה פרטי ל{_roles(m.group(1))}",
+    ),
+    "Input #": (_INPUT_NUMBER, lambda m: f"קלט #{m.group(1)}"),
+    "Inputs ": (
+        _RELATIVE_INPUTS,
+        lambda m: f"קלטים {_ltr(m.group(1))} משתמשים בנעילת זמן יחסית.{_relative_extra(m.group(2))}",
+    ),
+    "Output ": (_OUTPUT_INDEX, lambda m: f"אינדקס פלט: {m.group(1)}"),
+    "Parsing": _CHECK_STEP_PAIR,
+    "Receive": _PLACE_LINE_PAIR,
+    "Replace": (_REPLACE_NAMED, lambda m: f'להחליף את "{_ltr(m.group(1))}"?'),
+    "Select ": (_SELECT_KEYS, lambda m: f"יש לבחור לפחות {m.group(1)} מפתחות."),
+    "Sign Tr": (_SIGN_WITH, lambda m: f"חתימה על פקודת העברה עם\n{m.group(1)}"),
+    "Some in": (
+        _SIG_NONE,
+        lambda m: (
+            f"לחלק מהקלטים אין חתימות. {'נדרשת' if m.group(1) == '1' else 'נדרשות'} {_signatures(m.group(1))} "
+            f"כדי להשלים פקודת העברה זו, {m.group(2)} מתוך {m.group(3)}."
+        ),
+    ),
+    "The dec": _WRITTEN_FILE_PAIR,
+    "The enc": _WRITTEN_FILE_PAIR,
+    "The ind": (_INDEX_RANGE, lambda m: f"האינדקס חייב להיות בין 0 ל-{m.group(1)}."),
+    "This ca": (
+        _CAMERA_SEED,
+        lambda m: (
+            f"צילום זה יוצר {m.group(1)} מילות מפתח. "
             "אותה סצנה במכשיר אחר תייצר מילות מפתח שונות."
-        )
-    verify_all = _VERIFY_ALL.fullmatch(text)
-    if verify_all:
-        return (
-            f"יש לאמת בכל {verify_all.group(1)} ארנקי החומרה האחרים שהם משתתפים בארנק רב-חתימות "
-            f"של בדיוק {verify_all.group(2)}-מתוך-{verify_all.group(3)}, וכתובת הקבלה הראשונה שלהם היא:"
-        )
-    dice = _DICE.fullmatch(text)
-    if dice:
-        return f"קובייה {dice.group(1)}/{dice.group(2)}"
-    coins = _COINS.fullmatch(text)
-    if coins:
-        return f"מטבעות {coins.group(1)}/{coins.group(2)}"
-    must_sign = _MUST_SIGN.fullmatch(text)
-    if must_sign:
-        return f"{must_sign.group(1)} מתוך {must_sign.group(2)} לחתימה"
-    named = _DELETE_NAMED.fullmatch(text)
-    if named:
-        return f'למחוק את "{_ltr(named.group(1))}"?'
-    named = _REPLACE_NAMED.fullmatch(text)
-    if named:
-        return f'להחליף את "{_ltr(named.group(1))}"?'
-    saved = _SAVED.fullmatch(text)
-    if saved:
-        return f"נשמר {_ltr(saved.group(1))}."
-    limited = _MULTISIG_LIMIT.fullmatch(text)
-    if limited:
-        return f"בארנק רב-חתימות יכולים להיות לכל היותר {limited.group(1)} מפתחות."
-    selected = _SELECT_KEYS.fullmatch(text)
-    if selected:
-        return f"יש לבחור לפחות {selected.group(1)} מפתחות."
-    index_range = _INDEX_RANGE.fullmatch(text)
-    if index_range:
-        return f"האינדקס חייב להיות בין 0 ל-{index_range.group(1)}."
-    switching = _NETWORK_SWITCH.fullmatch(text)
-    if switching:
-        return (
-            f"מתבצע מעבר ל-{switching.group(1)}, רשת למפתחים. "
+        ),
+    ),
+    "This fi": _QR_GUIDE_PAIR,
+    "This ke": _QR_GUIDE_PAIR,
+    "This PS": (
+        _PSBT_QR,
+        lambda m: f"ה-PSBT לא נכנס בקוד QR אחד מסוג {_ltr(m.group(1))}. יש לבחור פורמט אחר.",
+    ),
+    "failure": _EXIT_STATUS_PAIR,
+    "success": _EXIT_STATUS_PAIR,
+}
+
+# Patterns that share a seven-character start, and patterns whose fixed start
+# is shorter than seven characters.
+_HEBREW_OPEN = (
+    (_WORD_PROGRESS, lambda m: f"מילה {m.group(1)} מתוך {m.group(2)}"),
+    (_DICE, lambda m: f"קובייה {m.group(1)}/{m.group(2)}"),
+    (_COINS, lambda m: f"מטבעות {m.group(1)}/{m.group(2)}"),
+    (_SAVED, lambda m: f"נשמר {_ltr(m.group(1))}."),
+    (_SEED_PASS, lambda m: f"{m.group(1)} + ביטוי סודי נוסף {m.group(2)}"),
+    (
+        _RELATIVE_INPUT,
+        lambda m: f"קלט {m.group(1)} משתמש בנעילת זמן יחסית.{_relative_extra(m.group(2))}",
+    ),
+    (_EXISTS, lambda m: f"{_ltr(m.group(1))} כבר קיים ויוחלף."),
+    (_EXIST, lambda m: f"{_ltr(m.group(1))} כבר קיימים ויוחלפו."),
+    (
+        _LOAD_KEYS,
+        lambda m: (
+            f"עומדים להיטען {m.group(1)} מפתחות חיצוניים לארנק רב-חתימות. "
+            "על השותפים לאמת באחד מארנקי החומרה שלהם אחד מהבאים:"
+        ),
+    ),
+    (
+        _NETWORK_SWITCH,
+        lambda m: (
+            f"מתבצע מעבר ל-{m.group(1)}, רשת למפתחים. "
             "אי אפשר לקבל או לשלוח בה ביטקוין אמיתי."
-        )
-    found_kind = _ADDRESS_FOUND_KIND.fullmatch(text)
-    if found_kind:
-        return f"הכתובת נמצאה ככתובת {_kind(found_kind.group(1))} באינדקס {found_kind.group(2)}."
-    missing = _ADDRESS_MISSING.fullmatch(text)
-    if missing:
-        return f"הכתובת לא נמצאה בטווח האינדקסים {missing.group(1)}–{missing.group(2)}."
-    search_next = _SEARCH_NEXT.fullmatch(text)
-    if search_next:
-        return f"לחפש בטווח הבא, {search_next.group(1)}–{search_next.group(2)}?"
-    search_range = _SEARCH_RANGE.fullmatch(text)
-    if search_range:
-        return f"חיפוש {search_range.group(1)}–{search_range.group(2)}"
-    found_wallet = _FOUND_WALLET.fullmatch(text)
-    if found_wallet:
-        return f"הכתובת נמצאה בארנק {_ltr(found_wallet.group(1))}"
-    found_branch = _FOUND_KIND.fullmatch(text)
-    if found_branch:
-        return f"הכתובת נמצאה בכתובות {_kind(found_branch.group(1))}: #{found_branch.group(2)}"
-    found_account = _FOUND_ACCOUNT.fullmatch(text)
-    if found_account:
-        return f"הכתובת נמצאה בחשבון #{found_account.group(1)}"
-    found_sequence = _FOUND_SEQUENCE.fullmatch(text)
-    if found_sequence:
-        return f"הכתובת נמצאה ברצף חשבונות {_ltr(found_sequence.group(1))}"
-    wallet_also = _WALLET_ALSO.fullmatch(text)
-    if wallet_also:
-        return (
-            f"הארנק {_ltr(wallet_also.group(1))} כבר היה טעון. "
-            f"עכשיו אפשר להשתמש גם ב{_accounts(wallet_also.group(2))}."
-        )
-    wallet_points = _WALLET_POINTS.fullmatch(text)
-    if wallet_points:
-        return (
-            f"הארנק {_ltr(wallet_points.group(1))} כבר היה טעון. "
-            f"המתאר מצביע על {_accounts(wallet_points.group(2))}."
-        )
-    deleted = _DELETE_EXTRA.fullmatch(text)
-    if deleted and deleted.group(0) != "Delete this key?":
-        parts = ["למחוק את המפתח?"]
-        if deleted.group("removed"):
-            parts.append(f'הארנק "{_ltr(deleted.group("removed"))}" תלוי בו ויימחק.')
-        elif deleted.group("removed_n"):
-            parts.append(f"{deleted.group('removed_n')} ארנקים תלויים בו ויימחקו.")
-        if deleted.group("account_name"):
-            parts.append(
-                f'הארנק "{_ltr(deleted.group("account_name"))}" תלוי בו ולא יוכל להשתמש באינדקס חשבון {deleted.group("account")}.'
-            )
-        elif deleted.group("account_n"):
-            parts.append(f"{deleted.group('account_n')} ארנקים תלויים בו ולא יוכלו להשתמש בחלק מאינדקסי החשבון.")
-        return " ".join(parts)
-    output_index = _OUTPUT_INDEX.fullmatch(text)
-    if output_index:
-        return f"אינדקס פלט: {output_index.group(1)}"
-    account_line = _ACCOUNT_LINE.fullmatch(text)
-    if account_line:
-        note = "ברירת מחדל" if account_line.group(2) == "default" else "לא ברירת המחדל"
-        return f"חשבון: {_ltr(account_line.group(1))} ({note})"
-    place = _PLACE_LINE.fullmatch(text)
-    if place:
-        return f"כתובת {_kind(place.group(1))} #{place.group(2)}"
-    lock_height = _LOCK_HEIGHT.fullmatch(text)
-    if lock_height:
-        return f"נעילת זמן מוחלטת: אחרי גובה בלוק {lock_height.group(1)}"
-    lock_time = _LOCK_TIME.fullmatch(text)
-    if lock_time:
-        return f"נעילת זמן מוחלטת: {_ltr(lock_time.group(1))}"
-    mine_height = _MINE_HEIGHT.fullmatch(text)
-    if mine_height:
-        return f"אפשר לכרות את פקודת ההעברה רק אחרי גובה בלוק {mine_height.group(1)}."
-    relative_input = _RELATIVE_INPUT.fullmatch(text)
-    if relative_input:
-        return f"קלט {relative_input.group(1)} משתמש בנעילת זמן יחסית.{_relative_extra(relative_input.group(2))}"
-    relative_inputs = _RELATIVE_INPUTS.fullmatch(text)
-    if relative_inputs:
-        return (
-            f"קלטים {_ltr(relative_inputs.group(1))} משתמשים בנעילת זמן יחסית."
-            f"{_relative_extra(relative_inputs.group(2))}"
-        )
-    other_wallet = _OTHER_WALLET.fullmatch(text)
-    if other_wallet:
-        return (
-            f"פקודת העברה זו לא שייכת לארנק {_ltr(other_wallet.group(1))}. "
-            f"היא שייכת לארנק {_ltr(other_wallet.group(2))}."
-        )
-    sign_with = _SIGN_WITH.fullmatch(text)
-    if sign_with:
-        return f"חתימה על פקודת העברה עם\n{sign_with.group(1)}"
-    already = _ALREADY_SIGNED.fullmatch(text)
-    if already:
-        return f"כבר נחתם במפתח {_ltr(already.group(1))}"
-    export_sub = _EXPORT_SUB.fullmatch(text)
-    if export_sub and export_sub.group(1) != "Subkey":
-        return f"ייצוא מפתח משנה פרטי ל{_roles(export_sub.group(1))}"
-    exists = _EXISTS.fullmatch(text)
-    if exists:
-        return f"{_ltr(exists.group(1))} כבר קיים ויוחלף."
-    exist = _EXIST.fullmatch(text)
-    if exist:
-        return f"{_ltr(exist.group(1))} כבר קיימים ויוחלפו."
-    psbt_qr = _PSBT_QR.fullmatch(text)
-    if psbt_qr:
-        return f"ה-PSBT לא נכנס בקוד QR אחד מסוג {_ltr(psbt_qr.group(1))}. יש לבחור פורמט אחר."
-    failed = _SEARCH_FAILED.fullmatch(text)
-    if failed:
-        return f"חיפוש הכתובת נכשל: {t(failed.group(1))}"
-    sig_none = _SIG_NONE.fullmatch(text)
-    if sig_none:
-        needed = _signatures(sig_none.group(1))
-        verb = "נדרשת" if sig_none.group(1) == "1" else "נדרשות"
-        return (
-            f"לחלק מהקלטים אין חתימות. {verb} {needed} "
-            f"כדי להשלים פקודת העברה זו, {sig_none.group(2)} מתוך {sig_none.group(3)}."
-        )
-    sig_some = _SIG_SOME.fullmatch(text)
-    if sig_some:
-        held = _signatures(sig_some.group(1))
-        extra = _signatures(sig_some.group(2))
-        verb = "נדרשת" if sig_some.group(2) == "1" else "נדרשות"
-        return (
-            f"לכל קלט כבר יש {held}. {verb} עוד {extra} "
-            f"כדי להשלים ארנק זה, {sig_some.group(3)} מתוך {sig_some.group(4)}."
-        )
-    if _DURATION.fullmatch(text):
+        ),
+    ),
+    (
+        _VERIFY_ONE,
+        lambda m: (
+            "יש לאמת בארנק החומרה האחר שהוא משתתף בארנק רב-חתימות "
+            f"של בדיוק {m.group(1)}-מתוך-{m.group(2)}, וכתובת הקבלה הראשונה שלו היא:"
+        ),
+    ),
+    (
+        _VERIFY_ALL,
+        lambda m: (
+            f"יש לאמת בכל {m.group(1)} ארנקי החומרה האחרים שהם משתתפים בארנק רב-חתימות "
+            f"של בדיוק {m.group(2)}-מתוך-{m.group(3)}, וכתובת הקבלה הראשונה שלהם היא:"
+        ),
+    ),
+    (
+        _ADDRESS_FOUND_KIND,
+        lambda m: f"הכתובת נמצאה ככתובת {_kind(m.group(1))} באינדקס {m.group(2)}.",
+    ),
+    (_ADDRESS_MISSING, lambda m: f"הכתובת לא נמצאה בטווח האינדקסים {m.group(1)}–{m.group(2)}."),
+    (_MINE_HEIGHT, lambda m: f"אפשר לכרות את פקודת ההעברה רק אחרי גובה בלוק {m.group(1)}."),
+    (
+        _OTHER_WALLET,
+        lambda m: (
+            f"פקודת העברה זו לא שייכת לארנק {_ltr(m.group(1))}. "
+            f"היא שייכת לארנק {_ltr(m.group(2))}."
+        ),
+    ),
+    (_DELETE_NAMED, lambda m: f'למחוק את "{_ltr(m.group(1))}"?'),
+    (_DELETE_EXTRA, _delete_extra),
+    (_SEARCH_NEXT, lambda m: f"לחפש בטווח הבא, {m.group(1)}–{m.group(2)}?"),
+    (_SEARCH_RANGE, lambda m: f"חיפוש {m.group(1)}–{m.group(2)}"),
+    (_FOUND_WALLET, lambda m: f"הכתובת נמצאה בארנק {_ltr(m.group(1))}"),
+    (_FOUND_KIND, lambda m: f"הכתובת נמצאה בכתובות {_kind(m.group(1))}: #{m.group(2)}"),
+    (_FOUND_ACCOUNT, lambda m: f"הכתובת נמצאה בחשבון #{m.group(1)}"),
+    (_FOUND_SEQUENCE, lambda m: f"הכתובת נמצאה ברצף חשבונות {_ltr(m.group(1))}"),
+    (_SEARCH_FAILED, lambda m: f"חיפוש הכתובת נכשל: {t(m.group(1))}"),
+    (
+        _WALLET_ALSO,
+        lambda m: (
+            f"הארנק {_ltr(m.group(1))} כבר היה טעון. "
+            f"עכשיו אפשר להשתמש גם ב{_accounts(m.group(2))}."
+        ),
+    ),
+    (
+        _WALLET_POINTS,
+        lambda m: (
+            f"הארנק {_ltr(m.group(1))} כבר היה טעון. "
+            f"המתאר מצביע על {_accounts(m.group(2))}."
+        ),
+    ),
+    (_LOCK_HEIGHT, lambda m: f"נעילת זמן מוחלטת: אחרי גובה בלוק {m.group(1)}"),
+    (_LOCK_TIME, lambda m: f"נעילת זמן מוחלטת: {_ltr(m.group(1))}"),
+)
+
+
+def _apply_pair(
+    text: str,
+    pair: tuple[re.Pattern[str], Callable[[re.Match[str]], str | None]],
+) -> str | None:
+    pattern, render = pair
+    matched = pattern.fullmatch(text)
+    if not matched:
+        return None
+    return render(matched)
+
+
+def _translate_hebrew_count(text: str) -> str | None:
+    """A leading number and a space, then a pattern for the rest of the line."""
+    space = text.find(" ")
+    if space < 1 or not text[:space].isdigit():
+        return None
+    number = text[:space]
+    rest = text[space + 1 :]
+    words = _COUNT_WORDS_SEED.fullmatch(rest)
+    if words:
+        line = f"מכיל {number} מילות מפתח"
+        if words.group(1):
+            line += f" + ביטוי סודי נוסף {words.group(1)}"
+        return line
+    if rest == "Words":
+        return f"{number} מילים"
+    noun = _COUNT_PSBT.fullmatch(rest)
+    if noun:
+        return f"{number} {_PSBT_NOUN[noun.group(1)]}"
+    must = _COUNT_MUST_SIGN.fullmatch(rest)
+    if must:
+        return f"{number} מתוך {must.group(1)} לחתימה"
+    if _COUNT_DURATION.fullmatch(rest):
         return _duration(text)
-    step = _CHECK_STEP.fullmatch(text)
-    if step:
-        return f"{_STEP_NAME[step.group(1)]} {step.group(2)} מתוך {step.group(3)}"
-    status = _EXIT_STATUS.fullmatch(text)
-    if status:
-        word = "הצלחה" if status.group(1) == "success" else "כישלון"
-        return f"{word} ({status.group(2)})"
-    written = _WRITTEN_FILE.fullmatch(text)
-    if written:
-        kind = "המוצפן" if written.group(1) == "encrypted" else "המפוענח"
-        return f"הקובץ {kind} {_ltr(written.group(2))} נכתב."
-    guide = _QR_GUIDE.fullmatch(text)
-    if guide:
-        subject = "הקובץ" if guide.group(1) == "file" else "המפתח"
-        if guide.group(2).startswith("compressed"):
-            how = "כווץ לקוד QR אחד"
-        elif guide.group(3) == "1":
-            how = "פוצל לקוד QR אחד"
-        else:
-            how = f"פוצל ל-{guide.group(3)} קודי QR"
-        names = _ltr("file-part-00, file-part-01")
-        return (
-            f"{subject} גדול ו{how}. "
-            "יש לשמור את התוכן של כל קוד QR בקובץ. "
-            f"יש לקרוא להם {names}, וכן הלאה, החל מקוד ה-QR הראשון. "
-            "ב-Mac או ב-Linux יש להריץ:"
-        )
-    if text.startswith("Different wallets may display the key expression"):
-        fingerprint = _KEY_NOTE.search(text)
-        shown = _ltr(fingerprint.group(1)) if fingerprint else ""
-        return (
-            "ארנקים שונים עשויים להציג את ביטוי המפתח בצורות שונות. "
-            "חלקם מציגים את נתיב הגזירה (החלק בסוגריים []) בנפרד. "
-            "חלקם מתחילים את הנתיב ב-m/ במקום קידומת טביעת האצבע בת 8 התווים. "
-            "חלקם משתמשים בגרש (') אחרי המספרים במקום האות h. "
-            f"זה תקין אם טביעת האצבע ({shown}) לא מוצגת, כל עוד הארנק לא מציג טביעת אצבע אחרת "
-            "וכן מציג את אותו ערך xpub/zpub/Zpub."
-        )
+    return None
+
+
+def _translate_hebrew_open(text: str) -> str:
+    counted = _translate_hebrew_count(text)
+    if counted is not None:
+        return counted
+    for pair in _HEBREW_OPEN:
+        translated = _apply_pair(text, pair)
+        if translated is not None:
+            return translated
     return text
+
+
+def _translate_hebrew(text: str) -> str:
+    if len(text) >= 7:
+        pair = _HEBREW_PREFIX.get(text[:7])
+        if pair is not None:
+            translated = _apply_pair(text, pair)
+            if translated is not None:
+                return translated
+    return _translate_hebrew_open(text)
+
+
+_TAILORED = {"he": _translate_hebrew}
+
+
+def t(text: str) -> str:
+    """The label for the current language.
+
+    A whole string is taken from that language's catalog. Hebrew then tries
+    the pattern for the first seven letters, then the patterns whose start is
+    shared or shorter than that. Another language adds a catalog file and,
+    when it needs the same kind of patterns, a function in ``_TAILORED``.
+    """
+    catalog = _CATALOG.get(_language)
+    if catalog is not None:
+        found = catalog.get(text)
+        if found is not None:
+            return found
+    tailored = _TAILORED.get(_language)
+    if tailored is None:
+        return text
+    return tailored(text)
 
 
 def translate_notice(text: str) -> str:
@@ -477,9 +518,9 @@ def translate_notice(text: str) -> str:
 
     Each known sentence is translated on its own. A remainder, such as a
     wallet name plus one of those sentences, is translated after the known
-    sentences are taken off both ends.
+    sentences are taken off both ends. English is left unchanged.
     """
-    if _language != "he" or not text:
+    if _language == "en" or not text:
         return text
     direct = t(text)
     if direct != text:
