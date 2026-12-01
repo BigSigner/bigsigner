@@ -382,7 +382,14 @@ def test_the_seed_key_screen_uses_the_seed_key_wording():
     assert t("Delete Seed") == "מחיקת מפתח מילים"
     assert t("Seeds") == "מפתחות מילים"
     assert t("Bitcoin Seed Raw Entropy (BIP-85)") == "אנטרופיה ממילות מפתח (BIP-85)"
+    assert t("Load Key from File") == "טעינת מפתח מקובץ"
+    assert t("Load Key from QR Code") == "טעינת מפתח מקוד QR"
+    assert t("Derive Key from Bitcoin Seed (BIP-85)") == "גזירת מפתח ממילות מפתח (BIP-85)"
+    assert t("Entropy was added to the OS.") == "האקראיות נוספה למערכת ההפעלה."
     assert t("GPG keys stay in RAM and are cleared when the power is off.") == "מפתחות GPG נשארים ב-RAM ונמחקים עם כיבוי החשמל."
+    assert t("Point the camera at a picture that contains many varied, random details, not just plain surfaces.") == (
+        "יש לכוון את המצלמה לתמונה שמכילה הרבה פרטים מגוונים ואקראיים, ולא סתם משטחים חלקים."
+    )
     assert t("This capture makes a 24-word seed. The same scene on another device does not repeat.") == (
         "צילום זה יוצר 24 מילות מפתח. אותה סצנה במכשיר אחר אינה חוזרת."
     )

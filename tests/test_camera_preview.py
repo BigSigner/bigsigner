@@ -1,8 +1,9 @@
 from PIL import Image
 
 from bigsigner.hardware.camera import paste_preview, read_qr
+from bigsigner.i18n import set_language
 from bigsigner.ui.app import App
-from bigsigner.ui.canvas import HEADER, HEIGHT, WIDTH
+from bigsigner.ui.canvas import HEADER, HEIGHT, MARGIN, WIDTH
 
 
 def test_the_scan_and_camera_screens_reserve_a_viewfinder():
@@ -23,6 +24,29 @@ def test_the_scan_and_camera_screens_reserve_a_viewfinder():
     assert camera_box[1] > HEADER
     assert camera_box[3] < HEIGHT - 110
     assert camera.getpixel((camera_box[0] + 8, camera_box[1] + 8))[:3] == (12, 14, 18)
+    instruction = [item for item in app.texts if "plain surfaces" in item["text"]]
+    assert instruction
+    assert max(item["box"][3] for item in instruction) <= camera_box[1]
+    assert any(item["text"] == "Camera" for item in app.texts)
+    assert any("word seed" in item["text"] for item in app.texts)
+
+    app.camera_purpose = "gpg"
+    gpg_box = app.camera_preview_box()
+    app.render()
+    gpg_instruction = [item for item in app.texts if "plain surfaces" in item["text"]]
+    assert gpg_instruction
+    assert max(item["box"][3] for item in gpg_instruction) <= gpg_box[1]
+    assert not any("word seed" in item["text"] for item in app.texts)
+
+    set_language("he")
+    app.camera_purpose = "seed"
+    hebrew_box = app.camera_preview_box()
+    app.render()
+    hebrew = [item for item in app.texts if item["text"].startswith("יש לכוון")]
+    assert hebrew
+    assert max(item["box"][3] for item in hebrew) <= hebrew_box[1]
+    assert min(item["box"][2] for item in hebrew) >= WIDTH - MARGIN - 8
+    assert any(item["text"] == "מצלמה" for item in app.texts)
 
 
 def test_a_camera_frame_covers_the_viewfinder_and_leaves_the_header():

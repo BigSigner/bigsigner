@@ -535,7 +535,7 @@ def test_add_subkey_mixes_the_camera_hash_and_uses_the_typed_time(monkeypatch):
     _tap(app, "Add a Subkey")
     assert app.screen == "camera" and app.camera_purpose == "gpg"
     app.render()
-    assert any(item["text"].startswith("Point the camera at a") for item in app.texts)
+    assert any("plain surfaces" in item["text"] for item in app.texts)
     assert "OS random number generation entropy" in " ".join(item["text"] for item in app.texts)
     assert not any("word seed" in item["text"] for item in app.texts)
     app.camera_frames = [b"one"]

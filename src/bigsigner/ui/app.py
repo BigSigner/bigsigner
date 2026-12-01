@@ -103,6 +103,8 @@ from .canvas import (
 )
 
 RESOURCES = Path(__file__).resolve().parents[1] / "resources"
+CAMERA_SCENE = "Point the camera at a picture that contains many varied, random details, not just plain surfaces."
+_CAMERA_MEASURE = ImageDraw.Draw(Image.new("RGB", (1, 1)))
 # Fingerprint names on the key list and the key screen use the title size and break after the second word.
 NAME_ON_CARD = TITLE_SIZE
 NAME_ON_KEY = TITLE_SIZE
@@ -2415,11 +2417,9 @@ class App:
         if self.screen == "scan":
             return (0, HEADER, WIDTH, HEIGHT - 108)
         if self.screen == "camera" and self.camera_purpose == "gpg" and self.gpg.camera_for in ("sign", "aes"):
-            return (MARGIN, HEADER + 16, WIDTH - MARGIN, HEIGHT - 360)
-        if self.screen == "camera" and self.camera_purpose == "gpg":
-            return (MARGIN, HEADER + 16, WIDTH - MARGIN, HEIGHT - 290)
+            return (MARGIN, self._camera_scene_top(), WIDTH - MARGIN, HEIGHT - 360)
         if self.screen == "camera":
-            return (MARGIN, HEADER + 108, WIDTH - MARGIN, HEIGHT - 290)
+            return (MARGIN, self._camera_scene_top(), WIDTH - MARGIN, HEIGHT - 290)
         return None
 
     def remember_camera_frame(self, data: bytes):
@@ -2675,10 +2675,16 @@ class App:
         self.screen = "wallets" if self.session.wallets else "keys"
         self.menu = False
 
+    def _camera_scene_top(self) -> int:
+        """Top of the viewfinder, just under the pointing sentence."""
+        lines = wrap(_CAMERA_MEASURE, t(CAMERA_SCENE), font(TITLE_SIZE), WIDTH - 2 * MARGIN) or [""]
+        return HEADER + 16 + len(lines) * (TITLE_SIZE + 8) + 12
+
     def _camera(self, frame: Frame):
+        frame.header("Camera", "back")
+        frame.text(CAMERA_SCENE, MARGIN, HEADER + 16, size=TITLE_SIZE)
+        self._viewfinder(frame)
         if self.camera_purpose == "gpg":
-            self._gpg_camera_header(frame)
-            self._viewfinder(frame)
             detailed = self.gpg.camera_for in ("sign", "aes")
             emulator = sys.platform in ("emscripten", "wasi")
             if emulator:
@@ -2696,9 +2702,6 @@ class App:
                 size=28 if detailed else TITLE_SIZE,
             )
         else:
-            frame.header("Camera", "back")
-            frame.text("Point the camera at a detailed scene.", MARGIN, HEADER + 16, size=TITLE_SIZE)
-            self._viewfinder(frame)
             frame.text(
                 f"This capture makes a {self.entropy_words}-word seed. The same scene on another device does not repeat.",
                 MARGIN,
@@ -2706,24 +2709,6 @@ class App:
                 size=TITLE_SIZE,
             )
         frame.button(HEIGHT - 110, "Capture", "camera-capture")
-
-    def _gpg_camera_header(self, frame: Frame):
-        """The pointing sentence is the title. It wraps, because one 32px line does not fit."""
-        frame.draw.rectangle((0, 0, WIDTH, HEADER), fill=NAVY)
-        frame.hit((0, 0, 84, HEADER), "back", "back")
-        frame.glyph(Icons.BACK, 42, HEADER / 2, 42, WHITE)
-        face = font(28)
-        logical = t("Point the camera at a detailed random scene.")
-        rtl = hebrew_layout(logical)
-        limit = WIDTH - 2 * 84
-        y = 8
-        for line in wrap(frame.draw, logical, face, limit):
-            shown = display(line, base="R") if rtl else line
-            width = frame.draw.textlength(shown, font=face)
-            x = (WIDTH - width) / 2
-            frame.draw.text((x, y), shown, font=face, fill=WHITE)
-            frame.mark(line, frame.draw.textbbox((x, y), shown, font=face))
-            y += 34
 
     def _entropy(self, frame: Frame):
         words = self.pending_mnemonic.split()
@@ -2734,7 +2719,7 @@ class App:
 
     def _entropy_flow(self, frame: Frame, words: list[str], paint: bool, offset: int = 0) -> int:
         """The backup warning, the word cards, then Continue. Nothing is pinned to the bottom."""
-        intro = "Write these words down. They stay in memory only until you power off."
+        intro = "Write these words down. They stay in memory only until the device is turned off."
         lines = wrap(frame.draw, intro, font(TITLE_SIZE), WIDTH - 2 * MARGIN) or [""]
         y = HEADER + 12
         if paint:
