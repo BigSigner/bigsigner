@@ -448,6 +448,7 @@ def test_the_seed_key_screen_uses_the_seed_key_wording():
 def test_remaining_screens_and_popups_are_hebrew():
     set_language("he")
     assert t("Scan Address") == "סריקת כתובת"
+    assert t("Load a seed before deriving entropy.") == "יש לטעון מילות מפתח לפני גזירת אנטרופיה."
     assert t("No BIP39 word matches this.") == "אין מילה תואמת ברשימת BIP39."
     assert t("Dice 12/50") == "קובייה 12/50"
     assert t("Coins 40/128") == "מטבעות 40/128"

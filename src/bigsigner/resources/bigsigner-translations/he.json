@@ -344,6 +344,7 @@
   "That is not a valid word for this seed.": "זו אינה מילה תקינה עבור מילות מפתח אלה.",
   "A seed must be 12, 18, or 24 words.": "מילות מפתח חייבות להכיל 12, 18, או 24 מילים.",
   "Load a seed before deriving a key.": "יש לטעון מילות מפתח לפני גזירת מפתח.",
+  "Load a seed before deriving entropy.": "יש לטעון מילות מפתח לפני גזירת אנטרופיה.",
   "Load a seed before deriving a child seed.": "יש לטעון מילות מפתח לפני גזירת תת-מפתח מילים.",
   "Load a seed before creating this wallet.": "יש לטעון מילות מפתח לפני יצירת ארנק זה.",
   "A multisig needs at least two keys.": "ארנק רב-חתימות צריך לפחות שני מפתחות.",
