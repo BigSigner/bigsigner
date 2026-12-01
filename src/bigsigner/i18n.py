@@ -33,7 +33,7 @@ _VERIFY_ONE = re.compile(
     r"(\d+)-of-(\d+), and its first Receive Address is:$"
 )
 _CAMERA_SEED = re.compile(
-    r"^This capture makes a (\d+)-word seed\. The same scene on another device does not repeat\.$"
+    r"^This capture makes a (\d+)-word seed\. The same scene on another device will create a different seed\.$"
 )
 _VERIFY_ALL = re.compile(
     r"^Verify on all (\d+) other hardware wallets that they participate in a multisig of exactly "
@@ -266,7 +266,7 @@ def t(text: str) -> str:
     if camera_seed:
         return (
             f"צילום זה יוצר {camera_seed.group(1)} מילות מפתח. "
-            "אותה סצנה במכשיר אחר אינה חוזרת."
+            "אותה סצנה במכשיר אחר תייצר מילות מפתח שונות."
         )
     verify_all = _VERIFY_ALL.fullmatch(text)
     if verify_all:

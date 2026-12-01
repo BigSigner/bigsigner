@@ -2703,7 +2703,7 @@ class App:
             )
         else:
             frame.text(
-                f"This capture makes a {self.entropy_words}-word seed. The same scene on another device does not repeat.",
+                f"This capture makes a {self.entropy_words}-word seed. The same scene on another device will create a different seed.",
                 MARGIN,
                 HEIGHT - 278,
                 size=TITLE_SIZE,

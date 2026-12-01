@@ -390,11 +390,11 @@ def test_the_seed_key_screen_uses_the_seed_key_wording():
     assert t("Point the camera at a picture that contains many varied, random details, not just plain surfaces.") == (
         "יש לכוון את המצלמה לתמונה שמכילה הרבה פרטים מגוונים ואקראיים, ולא סתם משטחים חלקים."
     )
-    assert t("This capture makes a 24-word seed. The same scene on another device does not repeat.") == (
-        "צילום זה יוצר 24 מילות מפתח. אותה סצנה במכשיר אחר אינה חוזרת."
+    assert t("This capture makes a 24-word seed. The same scene on another device will create a different seed.") == (
+        "צילום זה יוצר 24 מילות מפתח. אותה סצנה במכשיר אחר תייצר מילות מפתח שונות."
     )
-    assert t("This capture makes a 12-word seed. The same scene on another device does not repeat.") == (
-        "צילום זה יוצר 12 מילות מפתח. אותה סצנה במכשיר אחר אינה חוזרת."
+    assert t("This capture makes a 12-word seed. The same scene on another device will create a different seed.") == (
+        "צילום זה יוצר 12 מילות מפתח. אותה סצנה במכשיר אחר תייצר מילות מפתח שונות."
     )
     assert t("12 Words") == "12 מילים"
     assert t("18 Words") == "18 מילים"
