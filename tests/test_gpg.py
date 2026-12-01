@@ -635,7 +635,7 @@ def test_mix_entropy_adds_reseeds_and_stops_before_anything_else(tmp_path, monke
     monkeypatch.setattr("bigsigner.gpg.reseed_kernel_rng", lambda: steps.append("reseed"))
     monkeypatch.setattr("bigsigner.gpg.stop_gpg_agent", lambda home: steps.append(("stop", home)))
     backend = GpgBackend(tmp_path)
-    assert backend.mix_entropy(b"\xab" * 32) is True
+    backend.mix_entropy(b"\xab" * 32)
     assert steps == [("add", b"\xab" * 32), "reseed", ("stop", tmp_path)]
 
     def fail_reseed():

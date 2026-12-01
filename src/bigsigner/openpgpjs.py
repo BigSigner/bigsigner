@@ -24,6 +24,7 @@ class OpenPgpJsBackend:
     """The same operations the GPG screens call, answered by OpenPGP.js."""
 
     threaded = False
+    entropy_result_message = "The emulator uses the browser's random source."
 
     def __init__(self):
         self._version_line = None
@@ -48,9 +49,8 @@ class OpenPgpJsBackend:
             self._version_line = ""
         return self._version_line
 
-    def mix_entropy(self, digest: bytes) -> bool:
+    def mix_entropy(self, digest: bytes) -> None:
         """The browser random source cannot accept these bytes."""
-        return False
 
     def list_keys(self, timestamp=None):
         try:

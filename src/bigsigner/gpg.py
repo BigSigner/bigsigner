@@ -604,6 +604,8 @@ def check_manifest_paths(content: bytes, directory: Path) -> None:
 
 
 class GpgBackend:
+    entropy_result_message = "Entropy was added to the OS."
+
     def __init__(self, home: Path | None = None):
         self.home = home
         self.progress_done = 0
@@ -838,7 +840,7 @@ class GpgBackend:
         ok = result.returncode == 0 and marker in result.stdout
         return Outcome(ok, "" if ok else "The key could not be exported.", [result])
 
-    def mix_entropy(self, digest: bytes) -> bool:
+    def mix_entropy(self, digest: bytes) -> None:
         """Mix bytes into Linux, reseed the CRNG, and stop gpg-agent.
 
         The GPG command that needs this randomness runs only after a later
@@ -850,7 +852,6 @@ class GpgBackend:
         mix_kernel_entropy(digest)
         reseed_kernel_rng()
         stop_gpg_agent(self._home())
-        return True
 
     def add_subkey(self, fingerprint: str, algo: str, usage: str, expire: str, timestamp: int):
         """Add one subkey with ``gpg --quick-add-key`` at the typed UTC time."""

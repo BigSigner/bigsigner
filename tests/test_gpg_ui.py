@@ -17,6 +17,7 @@ from test_sdcard import _tap
 
 class FakeBackend:
     supported = True
+    entropy_result_message = "Entropy was added to the OS."
 
     def __init__(self):
         self.calls = []
@@ -74,7 +75,6 @@ class FakeBackend:
 
     def mix_entropy(self, digest):
         self.calls.append(("mix", digest))
-        return True
 
     def sign_file(self, fingerprint, relative, storage, timestamp):
         self.calls.append(("sign-file", fingerprint, relative, storage, timestamp))

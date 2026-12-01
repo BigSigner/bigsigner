@@ -1604,7 +1604,7 @@ class GpgUI:
         self.app.camera_frames = []
         self.app.camera_final = b""
         try:
-            mixed = self.backend.mix_entropy(digest)
+            self.backend.mix_entropy(digest)
         except GpgError as exc:
             self.camera_for = ""
             self.show_error(str(exc))
@@ -1619,7 +1619,7 @@ class GpgUI:
             return
         if self.camera_for == "entropy":
             self.camera_for = ""
-            self._show_entropy_result(mixed is not False)
+            self._show_entropy_result()
             return
         self.camera_for = ""
         self.subkey_algo = "ed25519"
@@ -1860,9 +1860,8 @@ class GpgUI:
             y += 30
         frame.button(y + 8, "Add Entropy", "gpg-entropy-add")
 
-    def _show_entropy_result(self, mixed):
-        message = "Entropy was added to the OS." if mixed else "The emulator uses the browser's random source."
-        self.outcome = Outcome(True, message)
+    def _show_entropy_result(self):
+        self.outcome = Outcome(True, self.backend.entropy_result_message)
         self.build_result()
         self.app.go("gpg-result")
         self.app.scroll["gpg-result"] = 0
@@ -1900,11 +1899,11 @@ class GpgUI:
             self.show_error("This seed is no longer loaded.")
             return
         try:
-            mixed = self.backend.mix_entropy(raw_entropy(root, self.entropy_index))
+            self.backend.mix_entropy(raw_entropy(root, self.entropy_index))
         except (ValueError, GpgError) as exc:
             self.show_error(str(exc))
             return
-        self._show_entropy_result(mixed is not False)
+        self._show_entropy_result()
 
     def _seed_cards(self, frame, empty, screen, prefix):
         app = self.app
