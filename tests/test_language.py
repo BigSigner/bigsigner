@@ -156,6 +156,44 @@ def test_no_card_stays_quiet_until_a_choice_fails_in_english():
     assert _one(app.texts, "Choose Language:")
 
 
+def test_a_hebrew_word_stays_in_visual_order_when_pillow_reorders():
+    """Raqm would reverse a word that display() already put in visual order."""
+    from PIL import Image, ImageDraw
+
+    from bigsigner.ui.canvas import font
+
+    face = font(48)
+    shown = display("עברית")
+    assert shown == "תירבע"
+
+    def ink(text):
+        image = Image.new("L", (400, 90), 0)
+        ImageDraw.Draw(image).text((8, 8), text, font=face, fill=255)
+        box = image.getbbox()
+        assert box is not None
+        return image.crop(box)
+
+    word = ink(shown)
+    width, height = word.size
+    pixels = word.load()
+    columns = [any(pixels[x, y] > 0 for y in range(height)) for x in range(width)]
+    start = columns.index(True)
+    end = start
+    while end < width and columns[end]:
+        end += 1
+    left = word.crop((start, 0, end, height)).resize((20, 28))
+
+    def score(char):
+        sample = ink(char).resize((20, 28))
+        return sum(
+            (sample.getpixel((x, y)) > 0) == (left.getpixel((x, y)) > 0)
+            for y in range(28)
+            for x in range(20)
+        )
+
+    assert max("עברית", key=score) == "ת"
+
+
 def test_a_mixed_hebrew_line_is_reordered_with_an_rtl_base_and_centered():
     set_language("he")
     logical = "שלום Transaction 12"

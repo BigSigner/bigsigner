@@ -4,7 +4,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from ..i18n import display, hebrew_layout, t
+from ..i18n import display, has_hebrew, hebrew_layout, t
 
 WIDTH = 480
 HEIGHT = 800
@@ -29,6 +29,8 @@ ELLIPSIS = "\u2026"
 
 ROOT = Path(__file__).resolve().parents[1] / "resources"
 _FONTS: dict[tuple[str, int], ImageFont.FreeTypeFont] = {}
+_BASIC_FONTS: dict[tuple[str, int], ImageFont.FreeTypeFont] = {}
+_RAQM = getattr(getattr(ImageFont, "Layout", None), "RAQM", None)
 
 
 _LOGO: Image.Image | None = None
@@ -82,6 +84,56 @@ def _font(name: str, size: int) -> ImageFont.FreeTypeFont:
         face = ImageFont.truetype(str(ROOT / name), size)
         _FONTS[key] = face
     return face
+
+
+def _basic_face(face: ImageFont.FreeTypeFont) -> ImageFont.FreeTypeFont:
+    """The same font without Raqm's bidirectional reordering.
+
+    ``display`` already puts Hebrew into visual order, because the web
+    emulator's Pillow paints characters in the order it is given. The panel
+    Pillow is built with libraqm, and Raqm runs that algorithm again, so a
+    word such as עברית is drawn backwards. English stays on Raqm.
+    """
+    key = (face.path, face.size)
+    cached = _BASIC_FONTS.get(key)
+    if cached is None:
+        cached = ImageFont.truetype(face.path, face.size, layout_engine=ImageFont.Layout.BASIC)
+        _BASIC_FONTS[key] = cached
+    return cached
+
+
+def _paint_font(text: str, face):
+    if (
+        isinstance(text, str)
+        and face is not None
+        and _RAQM is not None
+        and getattr(face, "layout_engine", None) == _RAQM
+        and has_hebrew(text)
+    ):
+        return _basic_face(face)
+    return face
+
+
+def _install_bidi_paint() -> None:
+    text = ImageDraw.ImageDraw.text
+    textlength = ImageDraw.ImageDraw.textlength
+    textbbox = ImageDraw.ImageDraw.textbbox
+
+    def paint_text(self, xy, shown, fill=None, font=None, *args, **kwargs):
+        return text(self, xy, shown, fill, _paint_font(shown, font), *args, **kwargs)
+
+    def paint_length(self, shown, font=None, *args, **kwargs):
+        return textlength(self, shown, _paint_font(shown, font), *args, **kwargs)
+
+    def paint_bbox(self, xy, shown, font=None, *args, **kwargs):
+        return textbbox(self, xy, shown, _paint_font(shown, font), *args, **kwargs)
+
+    ImageDraw.ImageDraw.text = paint_text
+    ImageDraw.ImageDraw.textlength = paint_length
+    ImageDraw.ImageDraw.textbbox = paint_bbox
+
+
+_install_bidi_paint()
 
 
 class Icons:
