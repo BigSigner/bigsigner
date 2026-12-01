@@ -8,12 +8,14 @@ import fcntl
 import hashlib
 import os
 from pathlib import Path
+import stat
 import re
 import socket
 import struct
 import subprocess
 import sys
 import threading
+import time
 
 from . import sdcard
 
@@ -135,12 +137,89 @@ def _agent_is_running(home: Path, env: dict) -> bool:
         sock.close()
 
 
+_AGENT_SOCKET_NAMES = ("S.gpg-agent", "S.gpg-agent.extra", "S.gpg-agent.browser", "S.gpg-agent.ssh")
+
+
+def _agent_socket_candidates(home: Path, env: dict) -> list[Path]:
+    """Socket paths this keyring's agent binds, in the homedir or under /run."""
+    directories = []
+    listed = None
+    try:
+        listed = Path(_agent_socket(home, env))
+    except GpgError:
+        listed = None
+    if listed is not None:
+        directories.append(listed.parent)
+    if home not in directories:
+        directories.append(home)
+    paths = [listed] if listed is not None else []
+    for directory in directories:
+        paths.extend(directory / name for name in _AGENT_SOCKET_NAMES)
+    unique = []
+    seen = set()
+    for path in paths:
+        if path is None:
+            continue
+        key = str(path)
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(path)
+    return unique
+
+
+def _remove_stale_agent_sockets(home: Path, env: dict) -> None:
+    """Unlink leftover agent sockets that no longer accept a connection.
+
+    Connecting first leaves a live agent socket in place.
+    """
+    if _agent_is_running(home, env):
+        return
+    for path in _agent_socket_candidates(home, env):
+        try:
+            if stat.S_ISSOCK(path.lstat().st_mode):
+                path.unlink()
+        except OSError:
+            continue
+
+
+def _homedir_agent_pids(home: Path) -> list[int]:
+    """Live ``gpg-agent`` processes started for this keyring.
+
+    ``gpgconf --kill`` returns when the shutdown command is accepted, which
+    can be before the process has released its socket. ``/proc`` is the
+    Linux list of those processes. Another system has no such list.
+    """
+    root = Path("/proc")
+    if not root.is_dir():
+        return []
+    needle = str(home).encode()
+    found = []
+    for entry in root.iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            command = (entry / "cmdline").read_bytes()
+            state = (entry / "stat").read_text()
+        except OSError:
+            continue
+        parts = command.split(b"\x00")
+        if not parts or os.path.basename(parts[0]) != b"gpg-agent" or needle not in command:
+            continue
+        # A zombie has already dropped the socket. Init reaps it.
+        fields = state.rpartition(")")[2].split()
+        if fields and fields[0] == "Z":
+            continue
+        found.append(int(entry.name))
+    return found
+
+
 def stop_gpg_agent(home: Path) -> None:
     """Stop the agent for this keyring and require that it has ended.
 
     Libgcrypt fills its pool from the kernel once per process. GnuPG 2.4
     keeps that pool inside gpg-agent, and the agent does not register a
-    seed file. A new agent, started by the next gpg command, calls
+    seed file. A new agent, started after this returns, calls
     ``getentropy`` and therefore reads the reseeded CRNG. The gpg process
     does the same on its first random draw, including the 32 bytes it reads
     when ``random_seed`` already exists.
@@ -157,6 +236,62 @@ def stop_gpg_agent(home: Path) -> None:
         raise GpgError("The GPG agent could not be stopped.")
     if _agent_is_running(home, env):
         raise GpgError("The GPG agent is still running.")
+    deadline = time.monotonic() + 2
+    while _homedir_agent_pids(home):
+        if time.monotonic() >= deadline:
+            raise GpgError("The GPG agent is still running.")
+        time.sleep(0.05)
+        if _agent_is_running(home, env):
+            raise GpgError("The GPG agent is still running.")
+    _remove_stale_agent_sockets(home, env)
+    if _agent_is_running(home, env):
+        raise GpgError("The GPG agent is still running.")
+
+
+def _start_gpg_agent(home: Path) -> str | None:
+    """Start this keyring's agent and keep its own error text.
+
+    GnuPG starts ``gpg-agent`` with stderr sent to ``/dev/null``, so a
+    startup failure is only ``exit status 2``. The text returned here is
+    that hidden error. ``None`` means the agent is accepting connections.
+    """
+    env = _gpg_env(home)
+    if _agent_is_running(home, env):
+        return None
+    log_path = home / "agent-start.log"
+    last_error = "The GPG agent could not be started."
+    for _attempt in (1, 2):
+        _remove_stale_agent_sockets(home, env)
+        if _agent_is_running(home, env):
+            return None
+        try:
+            with log_path.open("w+b") as handle:
+                # A pipe never reaches EOF: the daemon keeps it open. A file does.
+                started = subprocess.run(
+                    ["gpg-agent", "--homedir", str(home), "--daemon"],
+                    stdin=subprocess.DEVNULL, stdout=handle, stderr=subprocess.STDOUT, env=env, timeout=30,
+                )
+        except FileNotFoundError:
+            return "gpg-agent is not installed on this system."
+        except (subprocess.TimeoutExpired, OSError):
+            return "The GPG agent could not be started."
+        if _agent_is_running(home, env):
+            log_path.unlink(missing_ok=True)
+            return None
+        text = ""
+        try:
+            text = log_path.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            text = ""
+        if not text and started.stderr:
+            text = started.stderr.decode("utf-8", "replace").strip()
+        if not text and started.stdout:
+            text = started.stdout.decode("utf-8", "replace").strip()
+        if not text:
+            text = f"gpg-agent exited with status {started.returncode}."
+        last_error = text
+    log_path.unlink(missing_ok=True)
+    return last_error
 
 
 def quick_add_arguments(fingerprint: str, algo: str, usage: str, expire: str) -> list[str]:
@@ -669,8 +804,8 @@ class GpgBackend:
     def command(self, name, args, *, data=None, cwd=None, timestamp=None, checksums=False, agent=False, passphrase=None, progress=None, fresh_rng=False):
         home = self._home()
         if fresh_rng:
-            # Immediately before gpg, so the process it starts reads the
-            # reseeded kernel. A failure here does not start that command.
+            # Immediately before the new agent, so that process reads the
+            # reseeded kernel. A failure here does not start gpg.
             reseed_kernel_rng()
             stop_gpg_agent(home)
         if checksums:
@@ -690,6 +825,10 @@ class GpgBackend:
                 argv += ["--pinentry-mode", "loopback", "--passphrase", passphrase]
             argv += args
         env = _gpg_env(home)
+        if agent and not checksums:
+            agent_error = _start_gpg_agent(home)
+            if agent_error:
+                return CommandResult(name, 2, stderr=agent_error if agent_error.endswith("\n") else agent_error + "\n")
         if progress is not None and not checksums:
             return self._stream_command(name, argv, data, cwd, env, progress)
         try:

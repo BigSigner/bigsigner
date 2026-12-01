@@ -674,6 +674,32 @@ def test_stop_gpg_agent_rejects_a_socket_that_still_accepts_connections(tmp_path
         shutil.rmtree(sock_path.parent, ignore_errors=True)
 
 
+def test_stop_gpg_agent_removes_a_socket_that_no_longer_accepts(monkeypatch):
+    import socket as socket_module
+
+    directory = Path(tempfile.mkdtemp(prefix="bsa"))
+    sock_path = directory / "S.gpg-agent"
+    server = socket_module.socket(socket_module.AF_UNIX, socket_module.SOCK_STREAM)
+    server.bind(str(sock_path))
+    server.listen(1)
+    server.close()
+    assert sock_path.is_socket()
+
+    def run(argv, **_kwargs):
+        class Result:
+            returncode = 0
+            stdout = str(sock_path).encode() if argv[-1] == "agent-socket" else b""
+            stderr = b""
+        return Result()
+
+    monkeypatch.setattr("bigsigner.gpg.subprocess.run", run)
+    try:
+        stop_gpg_agent(directory)
+        assert not sock_path.exists()
+    finally:
+        shutil.rmtree(directory, ignore_errors=True)
+
+
 def test_signing_does_not_start_gpg_when_the_reseed_fails(tmp_path, monkeypatch):
     root = tmp_path / "sd"
     root.mkdir()
@@ -700,18 +726,17 @@ def test_aes_encryption_reseeds_and_stops_the_agent_before_gpg(tmp_path, monkeyp
 
     def run(argv, **_kwargs):
         order.append(argv[0])
-
-        class Result:
-            returncode = 1
-            stdout = b""
-            stderr = b""
-
-        return Result()
+        if argv[0] == "gpgconf" and argv[-1] == "agent-socket":
+            return subprocess.CompletedProcess(argv, 0, b"/missing/S.gpg-agent", b"")
+        return subprocess.CompletedProcess(argv, 2, b"", b"gpg-agent: error binding socket\n")
 
     monkeypatch.setattr("bigsigner.gpg.subprocess.run", run)
     outcome = GpgBackend(tmp_path / "gpg").encrypt_symmetric("note.txt", "note.txt.enc.asc", "sd", "secret")
     assert not outcome.ok
-    assert order[:3] == ["reseed", "stop", "gpg"]
+    assert order[:2] == ["reseed", "stop"]
+    assert "gpg-agent" in order
+    assert "gpg" not in order
+    assert "error binding socket" in outcome.stages[0].stderr
 
 
 def test_keyinfo_passphrase_flag_is_only_p():
