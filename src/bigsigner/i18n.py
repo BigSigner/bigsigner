@@ -82,7 +82,7 @@ _DELETE_EXTRA = re.compile(
 )
 _OUTPUT_INDEX = re.compile(r"^Output Index: (\d+)$")
 _ACCOUNT_LINE = re.compile(r"^Account: (.+) \((default|non-default)\)$")
-_PLACE_LINE = re.compile(r"^(Receive|Change) Address #(\d+)$")
+_PLACE_LINE = re.compile(r"^(Receive|Change) Address (?:#(\d+)|(\d+\u2026?))$")
 _LOCK_HEIGHT = re.compile(r"^Absolute Locktime: After block height (\d+)$")
 _LOCK_TIME = re.compile(r"^Absolute Locktime: (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} UTC)$")
 _MINE_HEIGHT = re.compile(r"^This transaction can be mined only after block height (\d+)\.$")
@@ -276,7 +276,10 @@ _EXIT_STATUS_PAIR = (
     _EXIT_STATUS,
     lambda m: f"{'הצלחה' if m.group(1) == 'success' else 'כישלון'} ({m.group(2)})",
 )
-_PLACE_LINE_PAIR = (_PLACE_LINE, lambda m: f"כתובת {_kind(m.group(1))} #{m.group(2)}")
+_PLACE_LINE_PAIR = (
+    _PLACE_LINE,
+    lambda m: f"כתובת {_kind(m.group(1))} {'#' + m.group(2) if m.group(2) is not None else m.group(3)}",
+)
 _WRITTEN_FILE_PAIR = (
     _WRITTEN_FILE,
     lambda m: (

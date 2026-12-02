@@ -481,6 +481,12 @@ def test_remaining_screens_and_popups_are_hebrew():
     assert t("The fee rate is above 200 sat/vB.") == "שער העמלה גבוה מ-200 sat/vB."
     assert t("The file could not be signed.") == "לא ניתן היה לחתום על הקובץ."
     assert t("Checking input 2 of 4") == "בדיקת קלט 2 מתוך 4"
+    assert t("Receive Address 5") == "כתובת קבלה 5"
+    assert t("Change Address 100\u2026") == "כתובת עודף 100\u2026"
+    assert t("Receive Address #3") == "כתובת קבלה #3"
+    assert t("Brightness") == "בהירות"
+    assert t("Descriptor") == "מתאר ארנק"
+    assert t("Descriptor:") == "מתאר ארנק:"
     assert t("success (0)") == "הצלחה (0)"
     written = t('The encrypted file "notes.txt" was written.')
     assert "notes.txt" in written

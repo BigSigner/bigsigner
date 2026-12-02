@@ -4220,16 +4220,17 @@ class App:
 
     def _descriptor_row(self, frame: Frame, y: int, paint: bool, offset: int) -> int:
         """A centered Descriptor: label, then Show and Export on one row."""
-        label = "Descriptor:"
+        label = t("Descriptor:")
+        shown = display(label)
         face = font(TITLE_SIZE)
-        _left, _top, _right, ink_bottom = frame.draw.textbbox((0, 0), label, font=face)
+        _left, _top, _right, ink_bottom = frame.draw.textbbox((0, 0), shown, font=face)
         if paint:
-            shown = y - offset
-            if HEADER <= shown < HEIGHT:
-                width = frame.draw.textlength(label, font=face)
+            shown_y = y - offset
+            if HEADER <= shown_y < HEIGHT:
+                width = frame.draw.textlength(shown, font=face)
                 x = (WIDTH - width) / 2
-                frame.draw.text((x, shown), label, font=face, fill=MUTED)
-                frame.mark(label, frame.draw.textbbox((x, shown), label, font=face))
+                frame.draw.text((x, shown_y), shown, font=face, fill=MUTED)
+                frame.mark(label, frame.draw.textbbox((x, shown_y), shown, font=face))
         y += ink_bottom + 8
         height = frame.button_height("Show")
         top = y - offset
@@ -6274,13 +6275,14 @@ class App:
         self._brightness_button(frame, left, "-", self.qr_brightness > 0, "brightness-down")
         self._brightness_button(frame, right, "+", self.qr_brightness < QR_BRIGHTNESS_MAX, "brightness-up")
         face = font(TITLE_SIZE)
-        label = "Brightness"
-        text_width = frame.draw.textlength(label, font=face)
-        text_left, text_top, _text_right, text_bottom = frame.draw.textbbox((0, 0), label, font=face)
+        label = t("Brightness")
+        shown = display(label)
+        text_width = frame.draw.textlength(shown, font=face)
+        text_left, text_top, _text_right, text_bottom = frame.draw.textbbox((0, 0), shown, font=face)
         text_y = y + (height - (text_bottom - text_top)) / 2 - text_top
         x = (WIDTH - text_width) / 2 - text_left
-        frame.draw.text((x, text_y), label, font=face, fill=INK)
-        frame.mark(label, frame.draw.textbbox((x, text_y), label, font=face))
+        frame.draw.text((x, text_y), shown, font=face, fill=INK)
+        frame.mark(label, frame.draw.textbbox((x, text_y), shown, font=face))
 
     def _choice_control(self, frame: Frame, y: int, name: str, previous: str, following: str):
         """A named choice in the same row shape as Brightness, sitting above it."""
