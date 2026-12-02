@@ -397,6 +397,7 @@
   "The key was deleted. A wallet that can no longer be derived was deleted too.": "המפתח נמחק. גם ארנק שלא ניתן עוד לגזור נמחק.",
   "The wallet was deleted.": "הארנק נמחק.",
   "Existing xpubs and wallets were removed. Seeds are still in memory.": "מפתחות ציבוריים מורחבים וארנקים הוסרו. מילות המפתח עדיין בזיכרון.",
+  "Switching network removes xpubs and wallets. Seeds stay in memory.": "מעבר רשת מסיר מפתחות ציבוריים מורחבים וארנקים. מילות המפתח נשארות בזיכרון.",
   "The network is already set to that value.": "הרשת כבר מוגדרת לערך זה.",
   "The PSBT could not be read.": "לא ניתן היה לקרוא את ה-PSBT.",
   "This PSBT is too large for this hardware wallet.": "PSBT זה גדול מדי לארנק חומרה זה.",

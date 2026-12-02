@@ -317,15 +317,18 @@ def test_the_shoulder_warning_is_translated_and_right_aligned():
     assert _box(warning)[0] > dialog[0] + 40
 
 
-def test_untranslated_english_stays_left_and_the_chevron_follows_the_value():
+def test_the_network_sentence_is_hebrew_and_the_chevron_follows_the_value():
     set_language("he")
     app = App()
     set_language("he")
     app.language = "he"
     app.screen = "settings"
     image = app.render()
-    sentence = next(item for item in app.texts if item["text"].startswith("Switching network"))
-    assert abs(_box(sentence)[0] - MARGIN) <= 4
+    full = t("Switching network removes xpubs and wallets. Seeds stay in memory.")
+    assert full == "מעבר רשת מסיר מפתחות ציבוריים מורחבים וארנקים. מילות המפתח נשארות בזיכרון."
+    sentence = [item for item in app.texts if item["text"] and item["text"] in full]
+    assert sentence
+    assert min(item["box"][2] for item in sentence) >= WIDTH - MARGIN - 8
     network = next(item for item in app.texts if item["text"] == "רשת:")
     assert _box(network)[2] >= WIDTH - MARGIN - 8
     assert next(hit for hit in app.hits if hit["action"] == "dropdown-network")["label"] == "mainnet"
