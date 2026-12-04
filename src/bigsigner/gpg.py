@@ -22,6 +22,11 @@ from . import sdcard
 KEY_LIMIT = 1_048_576
 CHECKSUM_LIMIT = 4_194_304
 PASSWORD_LIMIT = 255
+# The date selector starts at this instant. A device clock earlier than it
+# is not a clock: a production board has no realtime clock and stays at the
+# Unix epoch. GnuPG then rejects every self-signature dated after 1970.
+# 1231006505, the BIP-85 creation time, is 14247 days after that epoch.
+GPG_CLOCK = 1781481600  # 2026-06-15 00:00:00 UTC
 # Linux RNDADDENTROPY is _IOW('R', 0x03, int[2]). The size in the request is 8.
 _RNDADDENTROPY = (1 << 30) | (8 << 16) | (ord("R") << 8) | 3
 # Linux RNDRESEEDCRNG is _IO('R', 0x07). It has no argument.
@@ -821,6 +826,11 @@ class GpgBackend:
                 # Freeze the clock. Restarting gpg-agent takes long enough
                 # that an unfrozen faked clock would move past the typed second.
                 argv += ["--faked-system-time", f"{int(timestamp)}!"]
+            elif int(time.time()) < GPG_CLOCK:
+                # The same freeze, at the date selector's initial instant.
+                # --ignore-time-conflict still accepts a key created after
+                # that instant. A selected timestamp above keeps the strict check.
+                argv += ["--faked-system-time", f"{GPG_CLOCK}!", "--ignore-time-conflict"]
             if passphrase is not None:
                 argv += ["--pinentry-mode", "loopback", "--passphrase", passphrase]
             argv += args

@@ -8,12 +8,13 @@ import shutil
 import struct
 import subprocess
 import tempfile
+import time
 
 import pytest
 
 from bigsigner import sdcard
 from bigsigner.gpg import (
-    CHECKSUM_NAME, CommandResult, GpgBackend, GpgError, check_manifest_paths, decrypted_filename,
+    CHECKSUM_NAME, CommandResult, GPG_CLOCK, GpgBackend, GpgError, check_manifest_paths, decrypted_filename,
     files_left_unchecked, pgp_encryption_kind,
     looks_like_sha256sums, manifest_filenames, manifest_for_name, mix_kernel_entropy, parse_keys, passphrase_required,
     progress_amounts, quick_add_arguments, reseed_kernel_rng, sha256_manifest, signature_is_deterministic, signature_ok,
@@ -250,6 +251,36 @@ def test_import_requires_import_status_not_only_zero_exit(monkeypatch, tmp_path)
     result.stdout += "[GNUPG:] IMPORT_PROBLEM 1\n"
     assert not backend.import_key(b"key", VERIFY_TIME).ok
     assert calls == [["--status-fd", "1", "--import"]] * 4
+
+
+def test_an_early_device_clock_is_replaced_for_gpg(monkeypatch, tmp_path):
+    backend = GpgBackend(tmp_path)
+    seen = []
+
+    def run(argv, **kwargs):
+        seen.append(argv)
+
+        class Result:
+            returncode = 0
+            stdout = b""
+            stderr = b""
+
+        return Result()
+
+    monkeypatch.setattr("bigsigner.gpg.subprocess.run", run)
+    monkeypatch.setattr(time, "time", lambda: 0)
+    backend.command("Import GPG Key", ["--status-fd", "1", "--import"])
+    assert f"{GPG_CLOCK}!" in seen[0]
+    assert "--ignore-time-conflict" in seen[0]
+    seen.clear()
+    monkeypatch.setattr(time, "time", lambda: GPG_CLOCK)
+    backend.command("Import GPG Key", ["--status-fd", "1", "--import"])
+    assert "--faked-system-time" not in seen[0]
+    assert "--ignore-time-conflict" not in seen[0]
+    seen.clear()
+    backend.command("Import GPG Key", ["--status-fd", "1", "--import"], timestamp=0)
+    assert seen[0][seen[0].index("--faked-system-time") + 1] == "0!"
+    assert "--ignore-time-conflict" not in seen[0]
 
 
 def test_delete_runs_secret_then_public_removal(monkeypatch, tmp_path):

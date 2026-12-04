@@ -6,6 +6,7 @@ import os
 import random
 import shutil
 import tempfile
+import time
 from pathlib import Path
 
 import pytest
@@ -175,6 +176,34 @@ def test_eddsa_matches_the_proposal_and_imports_without_a_salt(monkeypatch):
     assert "s" not in cert.capabilities.lower() and "c" in cert.capabilities.lower()
     assert "s" in both.capabilities.lower()
     assert both.expires.startswith("2030-01-02")
+
+
+def test_bip85_key_imports_when_the_device_clock_is_the_unix_epoch(monkeypatch):
+    if not shutil.which("gpg"):
+        pytest.skip("GPG is required")
+    root = HDKey.from_base58(_PROPOSAL_ROOT)
+    packet = armor(eddsa_packets(eddsa_seed(root, 0), "Ada Lovelace", "ada@example.invalid", signing=False))
+    with tempfile.TemporaryDirectory(prefix="bsgpg-epoch-") as home:
+        backend = GpgBackend(Path(home))
+        refused = backend.command(
+            "Import GPG Key",
+            ["--status-fd", "1", "--import"],
+            data=packet.encode(),
+            timestamp=0,
+            agent=True,
+        )
+        assert refused.returncode != 0
+        assert "14247 days in the future" in refused.stderr
+        assert "no valid user IDs" in refused.stderr
+    with tempfile.TemporaryDirectory(prefix="bsgpg-epoch-") as home:
+        monkeypatch.setattr(time, "time", lambda: 0)
+        backend = GpgBackend(Path(home))
+        imported = backend.import_key(packet.encode())
+        assert imported.ok, imported.stages[0].stderr
+        assert "in the future" not in imported.stages[0].stderr
+        listed = backend.list_keys()
+        assert listed.ok, listed
+        assert "ada@example.invalid" in listed.keys[0].user_ids[0]
 
 
 def test_gpg_imports_the_same_fingerprint_for_either_signature():
