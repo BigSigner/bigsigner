@@ -14,7 +14,7 @@ import pytest
 
 from bigsigner import sdcard
 from bigsigner.gpg import (
-    CHECKSUM_NAME, CommandResult, GPG_CLOCK, GpgBackend, GpgError, check_manifest_paths, decrypted_filename,
+    CHECKSUM_NAME, CommandResult, FAR_CLOCK, GPG_CLOCK, GpgBackend, GpgError, check_manifest_paths, decrypted_filename,
     files_left_unchecked, pgp_encryption_kind,
     looks_like_sha256sums, manifest_filenames, manifest_for_name, mix_kernel_entropy, parse_keys, passphrase_required,
     progress_amounts, quick_add_arguments, reseed_kernel_rng, sha256_manifest, signature_is_deterministic, signature_ok,
@@ -281,6 +281,17 @@ def test_an_early_device_clock_is_replaced_for_gpg(monkeypatch, tmp_path):
     backend.command("Import GPG Key", ["--status-fd", "1", "--import"], timestamp=0)
     assert seen[0][seen[0].index("--faked-system-time") + 1] == "0!"
     assert "--ignore-time-conflict" not in seen[0]
+    seen.clear()
+
+    def command(name, args, **kwargs):
+        seen.append(kwargs.get("timestamp"))
+        return CommandResult(name, 0, "[GNUPG:] IMPORT_RES 1 0 1 0 0\n", "")
+
+    monkeypatch.setattr(backend, "command", command)
+    monkeypatch.setattr(backend, "_passphrase_required", lambda _grip: False)
+    assert backend.import_key(b"key").ok
+    backend.list_keys()
+    assert seen == [FAR_CLOCK, FAR_CLOCK, FAR_CLOCK]
 
 
 def test_delete_runs_secret_then_public_removal(monkeypatch, tmp_path):
@@ -762,7 +773,7 @@ def test_aes_encryption_reseeds_and_stops_the_agent_before_gpg(tmp_path, monkeyp
         return subprocess.CompletedProcess(argv, 2, b"", b"gpg-agent: error binding socket\n")
 
     monkeypatch.setattr("bigsigner.gpg.subprocess.run", run)
-    outcome = GpgBackend(tmp_path / "gpg").encrypt_symmetric("note.txt", "note.txt.enc.asc", "sd", "secret")
+    outcome = GpgBackend(tmp_path / "gpg").encrypt_symmetric("note.txt", "note.txt.enc.asc", "sd", "secret", 0)
     assert not outcome.ok
     assert order[:2] == ["reseed", "stop"]
     assert "gpg-agent" in order
@@ -872,7 +883,7 @@ def test_encrypt_file_rejects_a_fingerprint_that_is_not_hex(tmp_path, monkeypatc
     (root / "note.txt").write_bytes(b"hi")
     monkeypatch.setattr(sdcard, "native_path", lambda relative, **kwargs: root / relative)
     with pytest.raises(GpgError, match="fingerprint"):
-        GpgBackend(tmp_path / "gpg").encrypt_file(["not-a-key"], "note.txt", "note.txt.enc.asc", "sd")
+        GpgBackend(tmp_path / "gpg").encrypt_file(["not-a-key"], "note.txt", "note.txt.enc.asc", "sd", 0)
 
 
 def test_real_encrypt_file_uses_the_exact_subkey(real_backend):
@@ -896,7 +907,7 @@ def test_real_encrypt_file_uses_the_exact_subkey(real_backend):
     assert len(subkeys) == 2
     chosen, other = subkeys
     (root / "note.txt").write_bytes(b"hello airgap\n")
-    encrypted = backend.encrypt_file([chosen], "note.txt", "note.txt.enc.asc", "sd")
+    encrypted = backend.encrypt_file([chosen], "note.txt", "note.txt.enc.asc", "sd", FAR_CLOCK)
     assert encrypted.ok, encrypted
     armor = (root / "note.txt.enc.asc").read_text()
     assert armor.lstrip().startswith("-----BEGIN PGP MESSAGE-----")
@@ -915,13 +926,19 @@ def test_real_symmetric_encryption_uses_aes256(real_backend):
     backend, root = real_backend
     env = dict(os.environ, GNUPGHOME=str(backend.home), LC_ALL="C", LANG="C", TZ="UTC")
     (root / "note.txt").write_bytes(b"hello airgap\n")
-    encrypted = backend.encrypt_symmetric("note.txt", "note.txt.enc.asc", "sd", "secret")
+    stamp = 1781481600
+    encrypted = backend.encrypt_symmetric("note.txt", "note.txt.enc.asc", "sd", "secret", stamp)
     assert encrypted.ok, encrypted
     assert 'The encrypted file "note.txt.enc.asc" was written.' in encrypted.stages[0].stdout
     assert not (backend.home / "aes-passphrase").exists()
     packets = subprocess.run(["gpg", "--list-packets", str(root / "note.txt.enc.asc")], capture_output=True, env=env)
     shown = packets.stdout.decode() + packets.stderr.decode()
     assert "AES256" in shown
+    opened = subprocess.run(
+        ["gpg", "--batch", "--pinentry-mode", "loopback", "--passphrase", "secret",
+         "--list-packets", str(root / "note.txt.enc.asc")],
+        capture_output=True, env=env)
+    assert f"created {stamp}" in (opened.stdout.decode() + opened.stderr.decode())
     decrypted = subprocess.run(
         ["gpg", "--batch", "--pinentry-mode", "loopback", "--passphrase", "secret", "--decrypt", str(root / "note.txt.enc.asc")],
         capture_output=True, env=env)
@@ -947,7 +964,8 @@ def test_real_decrypt_uses_a_password_only_for_symmetric_messages(real_backend):
     backend, root = real_backend
     env = dict(os.environ, GNUPGHOME=str(backend.home), LC_ALL="C", LANG="C", TZ="UTC")
     (root / "note.txt").write_bytes(b"hello airgap\n")
-    encrypted = backend.encrypt_symmetric("note.txt", "note.txt.enc.asc", "sd", "secret")
+    stamp = 1781481600
+    encrypted = backend.encrypt_symmetric("note.txt", "note.txt.enc.asc", "sd", "secret", stamp)
     assert encrypted.ok, encrypted
     assert backend.encryption_kind("note.txt.enc.asc", "sd") == "symmetric"
     (root / "note.txt").unlink()
@@ -970,7 +988,7 @@ def test_real_decrypt_uses_a_password_only_for_symmetric_messages(real_backend):
     assert added.returncode == 0, added.stderr.decode()
     recipient = next(sub["fingerprint"] for sub in backend.list_keys().keys[0].subkeys if "e" in sub["capabilities"].lower())
     (root / "secret.txt").write_bytes(b"keyed\n")
-    locked = backend.encrypt_file([recipient], "secret.txt", "secret.txt.enc.asc", "sd")
+    locked = backend.encrypt_file([recipient], "secret.txt", "secret.txt.enc.asc", "sd", FAR_CLOCK)
     assert locked.ok, locked
     assert backend.encryption_kind("secret.txt.enc.asc", "sd") == "key"
     (root / "secret.txt").unlink()

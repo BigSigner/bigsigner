@@ -92,14 +92,14 @@ class FakeBackend:
         keys[0].contains_private = True
         return Outcome(True, keys=keys, stages=[CommandResult("Add a Subkey", 0)])
 
-    def encrypt_file(self, fingerprints, source, output_name, storage):
-        self.calls.append(("encrypt", tuple(fingerprints), source, output_name, storage))
+    def encrypt_file(self, fingerprints, source, output_name, storage, timestamp):
+        self.calls.append(("encrypt", tuple(fingerprints), source, output_name, storage, timestamp))
         if self.good:
             return Outcome(True, stages=[CommandResult("Encrypt File", 0, "")])
         return Outcome(False, "The file could not be encrypted.", [CommandResult("Encrypt File", 2, "", "gpg: encryption failed")])
 
-    def encrypt_symmetric(self, source, output_name, storage, password):
-        self.calls.append(("encrypt-symmetric", source, output_name, storage, password))
+    def encrypt_symmetric(self, source, output_name, storage, password, timestamp):
+        self.calls.append(("encrypt-symmetric", source, output_name, storage, password, timestamp))
         if self.good:
             return Outcome(True, stages=[CommandResult("Encrypt File", 0, "")])
         return Outcome(False, "The file could not be encrypted.", [CommandResult("Encrypt File", 2, "", "gpg: encryption failed")])
@@ -937,8 +937,10 @@ def test_encrypt_to_selects_encryption_subkeys_and_names_the_armored_file():
     _tap(app, "Encrypt")
     assert app.confirm == "gpg-encrypt-replace"
     _tap(app, "Confirm")
+    assert app.screen == "gpg-encrypt-time"
+    _tap(app, "Encrypt")
     _settle(app)
-    assert app.gpg.backend.calls[-1] == ("encrypt", (SUB_FPR,), "key.asc", "key.asc.enc.asc", "sd")
+    assert app.gpg.backend.calls[-1] == ("encrypt", (SUB_FPR,), "key.asc", "key.asc.enc.asc", "sd", 1781481600)
     assert app.screen == "gpg-result"
 
 
@@ -976,9 +978,11 @@ def test_aes256_encryption_takes_a_password_or_a_password_file_then_the_camera()
     app.camera_frames = [b"one"]
     app.camera_final = b"scene"
     _tap(app, "Capture")
+    assert app.screen == "gpg-encrypt-time"
+    _tap(app, "Encrypt")
     _settle(app)
     assert app.gpg.backend.calls[-2][0] == "mix"
-    assert app.gpg.backend.calls[-1] == ("encrypt-symmetric", "note.txt", "note.txt.enc.asc", "sd", "hunter2")
+    assert app.gpg.backend.calls[-1] == ("encrypt-symmetric", "note.txt", "note.txt.enc.asc", "sd", "hunter2", 1781481600)
     assert app.gpg.encrypt_password == ""
 
     typed = _app(files={"note.txt": "hello", "note.txt.enc.asc": "old"})
@@ -998,8 +1002,10 @@ def test_aes256_encryption_takes_a_password_or_a_password_file_then_the_camera()
     typed.camera_frames = [b"one"]
     typed.camera_final = b"scene"
     _tap(typed, "Capture")
+    assert typed.screen == "gpg-encrypt-time"
+    _tap(typed, "Encrypt")
     _settle(typed)
-    assert typed.gpg.backend.calls[-1] == ("encrypt-symmetric", "note.txt", "note.txt.enc (1).asc", "sd", "secret")
+    assert typed.gpg.backend.calls[-1] == ("encrypt-symmetric", "note.txt", "note.txt.enc (1).asc", "sd", "secret", 1781481600)
 
 
 def test_decrypt_asks_for_a_password_only_when_the_message_is_symmetric():

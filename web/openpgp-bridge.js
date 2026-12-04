@@ -203,12 +203,14 @@ async function verifyCleartext(request) {
 }
 
 async function encrypt(request) {
-  const message = await openpgp.createMessage({binary: bytes(request.data)});
+  const date = new Date(Number(request.timestamp) * 1000);
+  const message = await openpgp.createMessage({binary: bytes(request.data), date});
   if (request.password) {
     const armored = await openpgp.encrypt({
       message,
       passwords: [request.password],
       format: "armored",
+      date,
       config: CONFIG,
     });
     return {armor: await text(armored)};
@@ -226,6 +228,7 @@ async function encrypt(request) {
     encryptionKeys,
     encryptionKeyIDs,
     format: "armored",
+    date,
     config: CONFIG,
   });
   return {armor: await text(armored)};

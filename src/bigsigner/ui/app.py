@@ -6706,7 +6706,7 @@ class App:
         elif kind == "gpg-sign-replace":
             self.gpg.open_sign_time()
         elif kind == "gpg-encrypt-replace":
-            self.gpg.start_encrypt()
+            self.gpg.open_encrypt_time("key")
         elif kind == "gpg-delete":
             self.gpg.delete_selected()
 

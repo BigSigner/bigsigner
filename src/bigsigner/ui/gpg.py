@@ -27,6 +27,7 @@ EXPIRE_NOTE = "This is the UTC time when the subkey expires."
 SIGN_NOTE = "Signing a file requires this key's private key."
 SIGN_PASSPHRASE_NOTE = "Signing a file requires a key with no passphrase."
 SIGN_TIME_NOTE = "This time is written on the signature. The air-gapped device has no reliable clock."
+ENCRYPT_TIME_NOTE = "This time is written on the encrypted file. The air-gapped device has no reliable clock."
 BIP85_EXPIRE_NOTE = "This date is written on the certificate. It does not change the private key."
 BIP85_WAIT_NOTE = "This can take over a minute."
 ENTROPY_INDEX_NOTE = (
@@ -98,6 +99,8 @@ class GpgUI:
         self.subkey_expire = None
         self.expire_clock = dict(year=2027, month=6, day=15, hour=0)
         self.sign_clock = dict(year=2026, month=6, day=15, hour=0, minute=0)
+        self.encrypt_clock = dict(year=2026, month=6, day=15, hour=0, minute=0)
+        self.encrypt_mode = "key"
         self.sign_fingerprint = ""
         self.sign_relative = ""
         self.sign_storage = "sd"
@@ -165,6 +168,7 @@ class GpgUI:
                          "gpg-review": self.review, "gpg-result": self.result,
                          "gpg-subkey-options": self.subkey_options,
                          "gpg-sign-choice": self.sign_choice, "gpg-sign-time": self.date_screen,
+                         "gpg-encrypt-time": self.date_screen,
                          "gpg-bip85-seed": self.bip85_seeds, "gpg-bip85": self.bip85_options,
                          "gpg-bip85-details": self.bip85_details, "gpg-bip85-text": self.bip85_text,
                          "gpg-bip85-expire": self.date_screen,
@@ -193,6 +197,8 @@ class GpgUI:
             return self.expire_clock
         if self.clock == "sign":
             return self.sign_clock
+        if self.clock == "encrypt":
+            return self.encrypt_clock
         if self.clock == "bip85":
             return self.bip85_clock
         return self.date
@@ -207,6 +213,10 @@ class GpgUI:
 
     def sign_timestamp(self):
         clock = self.sign_clock
+        return calendar.timegm((clock["year"], clock["month"], clock["day"], clock["hour"], clock["minute"], 0))
+
+    def encrypt_timestamp(self):
+        clock = self.encrypt_clock
         return calendar.timegm((clock["year"], clock["month"], clock["day"], clock["hour"], clock["minute"], 0))
 
     def limits(self, field):
@@ -338,6 +348,8 @@ class GpgUI:
                 self._start_add_subkey()
             elif self.clock == "sign":
                 self._start_sign()
+            elif self.clock == "encrypt":
+                self._start_timed_encrypt()
             elif self.operation in ("burn-detached", "burn-checksums"):
                 self.app.fs.start_signature_check()
             else:
@@ -700,18 +712,19 @@ class GpgUI:
 
     def date_screen(self, frame):
         app = self.app
-        kind = self.clock if self.clock in ("subkey", "expire", "sign", "bip85") else "date"
+        kind = self.clock if self.clock in ("subkey", "expire", "sign", "encrypt", "bip85") else "date"
         notes = {"subkey": SUBKEY_TIME_NOTE, "expire": EXPIRE_NOTE, "sign": SIGN_TIME_NOTE,
-                 "date": DATE_NOTE, "bip85": BIP85_EXPIRE_NOTE}
+                 "encrypt": ENCRYPT_TIME_NOTE, "date": DATE_NOTE, "bip85": BIP85_EXPIRE_NOTE}
         fields = {"subkey": ("year", "month", "day", "hour", "minute"),
                   "expire": ("year", "month", "day", "hour"),
                   "sign": ("year", "month", "day", "hour", "minute"),
+                  "encrypt": ("year", "month", "day", "hour", "minute"),
                   "date": ("year", "month", "day"),
                   "bip85": ("year", "month", "day")}
         footers = {"subkey": "Seconds are 00 UTC.", "expire": "Minutes are 00 UTC.",
-                   "sign": "Seconds are 00 UTC.", "date": "UTC · 00:00:00",
-                   "bip85": "The time is 00:00:00 UTC."}
-        frame.header({"subkey": "Time", "expire": "Expires", "sign": "Time", "date": "Date", "bip85": "Expires"}[kind], "back")
+                   "sign": "Seconds are 00 UTC.", "encrypt": "Seconds are 00 UTC.",
+                   "date": "UTC · 00:00:00", "bip85": "The time is 00:00:00 UTC."}
+        frame.header({"subkey": "Time", "expire": "Expires", "sign": "Time", "encrypt": "Time", "date": "Date", "bip85": "Expires"}[kind], "back")
         y = frame.text(notes[kind], MARGIN, HEADER + 16, size=28)
         y += 16
         clock = self.active_clock()
@@ -737,6 +750,8 @@ class GpgUI:
             frame.button(set_top, "Set Expiration", save_action)
         elif kind == "sign":
             frame.button(HEIGHT - 110, "Sign File", "gpg-sign-commit")
+        elif kind == "encrypt":
+            frame.button(HEIGHT - 110, "Encrypt", "gpg-date-continue")
         else:
             frame.button(HEIGHT - 110, "Add a Subkey" if kind == "subkey" else "Continue", "gpg-date-continue")
 
@@ -1127,7 +1142,8 @@ class GpgUI:
             return
         name = self.encrypt_name.strip()
         source, storage = self.encrypt_source, self.encrypt_storage
-        self.start("encrypt", lambda: self.backend.encrypt_symmetric(source, name, storage, password))
+        timestamp = self.encrypt_timestamp()
+        self.start("encrypt", lambda: self.backend.encrypt_symmetric(source, name, storage, password, timestamp))
 
     def _choose_decrypt_file(self, relative):
         from .app import _unused_filename
@@ -1255,7 +1271,19 @@ class GpgUI:
         if exists:
             self.app.confirm = "gpg-encrypt-replace"
             return
-        self.start_encrypt()
+        self.open_encrypt_time("key")
+
+    def open_encrypt_time(self, mode):
+        self.encrypt_mode = mode
+        self.clock = "encrypt"
+        self.app.open_dropdown = None
+        self.app.go("gpg-encrypt-time")
+
+    def _start_timed_encrypt(self):
+        if self.encrypt_mode == "aes":
+            self.start_aes_encrypt()
+        else:
+            self.start_encrypt()
 
     def start_encrypt(self):
         fingerprints = self._selected_fingerprints()
@@ -1263,7 +1291,8 @@ class GpgUI:
             return
         name = self.encrypt_name.strip()
         source, storage = self.encrypt_source, self.encrypt_storage
-        self.start("encrypt", lambda: self.backend.encrypt_file(fingerprints, source, name, storage))
+        timestamp = self.encrypt_timestamp()
+        self.start("encrypt", lambda: self.backend.encrypt_file(fingerprints, source, name, storage, timestamp))
 
     def _key_cards(self, keys, *, summary, open_cards, exports=False):
         self.reset_layout()
@@ -1615,7 +1644,7 @@ class GpgUI:
             return
         if self.camera_for == "aes":
             self.camera_for = ""
-            self.start_aes_encrypt()
+            self.open_encrypt_time("aes")
             return
         if self.camera_for == "entropy":
             self.camera_for = ""

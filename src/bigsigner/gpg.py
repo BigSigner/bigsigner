@@ -27,6 +27,10 @@ PASSWORD_LIMIT = 255
 # Unix epoch. GnuPG then rejects every self-signature dated after 1970.
 # 1231006505, the BIP-85 creation time, is 14247 days after that epoch.
 GPG_CLOCK = 1781481600  # 2026-06-15 00:00:00 UTC
+# Latest positive 32-bit time_t. The Pi Zero's GnuPG stores a faked clock in
+# that type, and 2147483648 is already negative. Import, listing, and
+# decryption freeze here so a key created earlier is not "in the future".
+FAR_CLOCK = 2147483647  # 2038-01-19 03:14:07 UTC
 # Linux RNDADDENTROPY is _IOW('R', 0x03, int[2]). The size in the request is 8.
 _RNDADDENTROPY = (1 << 30) | (8 << 16) | (ord("R") << 8) | 3
 # Linux RNDRESEEDCRNG is _IO('R', 0x07). It has no argument.
@@ -827,9 +831,8 @@ class GpgBackend:
                 # that an unfrozen faked clock would move past the typed second.
                 argv += ["--faked-system-time", f"{int(timestamp)}!"]
             elif int(time.time()) < GPG_CLOCK:
-                # The same freeze, at the date selector's initial instant.
-                # --ignore-time-conflict still accepts a key created after
-                # that instant. A selected timestamp above keeps the strict check.
+                # Preview, export, and delete do not ask for a time. A clock
+                # at the Unix epoch would reject every self-signature.
                 argv += ["--faked-system-time", f"{GPG_CLOCK}!", "--ignore-time-conflict"]
             if passphrase is not None:
                 argv += ["--pinentry-mode", "loopback", "--passphrase", passphrase]
@@ -926,10 +929,11 @@ class GpgBackend:
         return CommandResult(name, code, stdout, stderr, False, stdout.encode("utf-8"))
 
     def list_keys(self, timestamp=None):
-        listed = self.command("GPG Keys", ["--with-colons", "--with-fingerprint", "--list-keys"], timestamp=timestamp)
+        when = FAR_CLOCK if timestamp is None else timestamp
+        listed = self.command("GPG Keys", ["--with-colons", "--with-fingerprint", "--list-keys"], timestamp=when)
         if listed.returncode:
             return Outcome(False, "Could not list GPG keys.", [listed])
-        secret = self.command("Secret Keys", ["--with-colons", "--with-fingerprint", "--with-keygrip", "--list-secret-keys"], timestamp=timestamp, agent=True)
+        secret = self.command("Secret Keys", ["--with-colons", "--with-fingerprint", "--with-keygrip", "--list-secret-keys"], timestamp=when, agent=True)
         stages = [listed, secret]
         if secret.returncode:
             return Outcome(False, "Could not list GPG keys.", stages)
@@ -1037,7 +1041,8 @@ class GpgBackend:
         return Outcome(True, stages=[result], keys=keys)
 
     def import_key(self, content, timestamp=None):
-        result = self.command("Import GPG Key", ["--status-fd", "1", "--import"], data=content, timestamp=timestamp, agent=True)
+        when = FAR_CLOCK if timestamp is None else timestamp
+        result = self.command("Import GPG Key", ["--status-fd", "1", "--import"], data=content, timestamp=when, agent=True)
         names = status_names(result.stdout)
         summaries = [line.split()[2:] for line in result.stdout.splitlines() if line.startswith("[GNUPG:] IMPORT_RES ")]
         processed = any(parts and parts[0].isdigit() and int(parts[0]) > 0 for parts in summaries)
@@ -1074,7 +1079,7 @@ class GpgBackend:
             raise GpgError("The signed checksum content is larger than 4 MiB.")
         return content
 
-    def encrypt_file(self, fingerprints: list[str], relative: str, output_name: str, storage: str):
+    def encrypt_file(self, fingerprints: list[str], relative: str, output_name: str, storage: str, timestamp: int):
         """Armored file encryption for the exact encryption-subkey fingerprints."""
         path = sdcard.native_path(relative, storage=storage)
         if path is None or not path.is_file():
@@ -1089,11 +1094,11 @@ class GpgBackend:
                 raise GpgError("The key fingerprint is not valid.")
             args += ["--recipient", fingerprint + "!"]
         args += ["--output", output_name, "--", path.name]
-        encrypted = self.command("Encrypt File", args, cwd=path.parent)
+        encrypted = self.command("Encrypt File", args, cwd=path.parent, timestamp=timestamp)
         encrypted = _with_encrypted_name(encrypted, output_name)
         return Outcome(encrypted.returncode == 0, "" if encrypted.returncode == 0 else "The file could not be encrypted.", [encrypted])
 
-    def encrypt_symmetric(self, relative: str, output_name: str, storage: str, password: str):
+    def encrypt_symmetric(self, relative: str, output_name: str, storage: str, password: str, timestamp: int):
         """Armored symmetric encryption with ``gpg --symmetric --cipher-algo AES256``."""
         path = sdcard.native_path(relative, storage=storage)
         if path is None or not path.is_file():
@@ -1106,7 +1111,7 @@ class GpgBackend:
             args = ["--pinentry-mode", "loopback", "--passphrase-file", str(passphrase_file),
                     "--yes", "--armor", "--symmetric", "--cipher-algo", "AES256",
                     "--output", output_name, "--", path.name]
-            encrypted = self.command("Encrypt File", args, cwd=path.parent, agent=True, fresh_rng=True)
+            encrypted = self.command("Encrypt File", args, cwd=path.parent, timestamp=timestamp, agent=True, fresh_rng=True)
         encrypted = _with_encrypted_name(encrypted, output_name)
         return Outcome(encrypted.returncode == 0, "" if encrypted.returncode == 0 else "The file could not be encrypted.", [encrypted])
 
@@ -1136,9 +1141,9 @@ class GpgBackend:
             password = _decrypt_password(password)
             with _passphrase_on_disk(self._home(), password) as passphrase_file:
                 args = ["--pinentry-mode", "loopback", "--passphrase-file", str(passphrase_file), *args]
-                decrypted = self.command("Decrypt File", args, cwd=path.parent, agent=True)
+                decrypted = self.command("Decrypt File", args, cwd=path.parent, timestamp=FAR_CLOCK, agent=True)
         else:
-            decrypted = self.command("Decrypt File", args, cwd=path.parent, agent=True)
+            decrypted = self.command("Decrypt File", args, cwd=path.parent, timestamp=FAR_CLOCK, agent=True)
         decrypted = _with_decrypted_name(decrypted, output_name)
         return Outcome(decrypted.returncode == 0, "" if decrypted.returncode == 0 else "The file could not be decrypted.", [decrypted])
 

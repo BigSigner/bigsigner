@@ -109,14 +109,14 @@ class OpenPgpJsBackend:
             return keys
         return Outcome(True, keys=keys.keys)
 
-    def encrypt_file(self, fingerprints: list[str], relative: str, output_name: str, storage: str):
+    def encrypt_file(self, fingerprints: list[str], relative: str, output_name: str, storage: str, timestamp: int):
         if not fingerprints:
             raise GpgError("Select an encryption key.")
         if not output_name or output_name in (".", "..") or "/" in output_name or "\\" in output_name or "\x00" in output_name:
             raise GpgError("The file name is not valid.")
         data = _read(relative, storage)
         try:
-            result = self._call({"op": "encrypt", "fingerprints": list(fingerprints), "data": _b64(data)})
+            result = self._call({"op": "encrypt", "fingerprints": list(fingerprints), "data": _b64(data), "timestamp": timestamp})
         except GpgError as exc:
             return Outcome(False, str(exc), [CommandResult("Encrypt File", 1, "", str(exc))])
         armor = result.get("armor") or ""
@@ -125,13 +125,13 @@ class OpenPgpJsBackend:
         sdcard.write_bytes(_sibling(relative, output_name), armor.encode("utf-8"), storage=storage)
         return Outcome(True, stages=[CommandResult("Encrypt File", 0, f'The encrypted file "{output_name}" was written.\n')])
 
-    def encrypt_symmetric(self, relative: str, output_name: str, storage: str, password: str):
+    def encrypt_symmetric(self, relative: str, output_name: str, storage: str, password: str, timestamp: int):
         _password_bytes(password)
         if not output_name or output_name in (".", "..") or "/" in output_name or "\\" in output_name or "\x00" in output_name:
             raise GpgError("The file name is not valid.")
         data = _read(relative, storage)
         try:
-            result = self._call({"op": "encrypt", "password": password, "data": _b64(data)})
+            result = self._call({"op": "encrypt", "password": password, "data": _b64(data), "timestamp": timestamp})
         except GpgError as exc:
             return Outcome(False, str(exc), [CommandResult("Encrypt File", 1, "", str(exc))])
         armor = result.get("armor") or ""
