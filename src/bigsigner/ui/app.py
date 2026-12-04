@@ -5293,7 +5293,8 @@ class App:
             "Switching network removes xpubs and wallets. Seeds stay in memory.",
             MARGIN,
             field[3] + 16,
-            size=TITLE_SIZE,
+            size=28,
+            fill=MUTED,
         )
         if self.open_dropdown == "language":
             self._language_menu(frame, language)
