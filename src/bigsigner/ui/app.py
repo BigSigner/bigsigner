@@ -5948,9 +5948,15 @@ class App:
             self.hscroll_max = 0
             self._hscroll_key = ("", 0)
             self._hscroll_box = None
-            _left, text_top, _right, text_bottom = frame.draw.textbbox((0, 0), placeholder, font=face)
+            shown = placeholder
+            if hebrew_layout(placeholder):
+                face = font(TITLE_SIZE)
+                shown = display(placeholder)
+                text_x = box[2] - 16 - frame.draw.textlength(shown, font=face)
+            _left, text_top, _right, text_bottom = frame.draw.textbbox((0, 0), shown, font=face)
             text_y = box[1] + (box_h - (text_bottom - text_top)) / 2 - text_top
-            frame.draw.text((text_x, text_y), placeholder, font=face, fill=MUTED)
+            frame.draw.text((text_x, text_y), shown, font=face, fill=MUTED)
+            frame.mark(placeholder, frame.draw.textbbox((text_x, text_y), shown, font=face))
             return
         cursor = max(0, min(cursor, len(text)))
         ink_w = _text_ink_width(frame.draw, text, face)

@@ -1976,8 +1976,11 @@ class GpgUI:
             f"{self.bip85_expires['year']:04d}-{self.bip85_expires['month']:02d}-{self.bip85_expires['day']:02d}"
         )
         y = self._bip85_value(frame, y + 16, "Expires", expires, expires, "gpg-bip85-expire")
-        y = frame.text("Created " + creation_text() + ", as BIP-85 requires.", MARGIN, y + 12, size=28, fill=MUTED)
-        frame.button(y + 16, "Create Key", "gpg-bip85-create", enabled=bool(self.bip85_name.strip()))
+        y = frame.text(
+            "The creation time is always " + creation_text() + ", as BIP-85 requires.",
+            MARGIN, y + 8, size=28, fill=MUTED,
+        )
+        frame.button(y + 4, "Create Key", "gpg-bip85-create", enabled=bool(self.bip85_name.strip()))
         if app.open_dropdown == "gpg-role":
             app._dropdown_menu(frame, self._choice_box, "gpg-role", _BIP85_ROLES, self.bip85_role)
 
@@ -1987,18 +1990,26 @@ class GpgUI:
         height = 64
         box = (MARGIN, top, WIDTH - MARGIN, top + height)
         frame.draw.rounded_rectangle(box, radius=14, fill=WHITE, outline=LINE, width=2)
-        shown = value or placeholder
+        logical = value or placeholder
+        if logical in ("Required", "Optional", "No Expiration"):
+            logical = t(logical)
+        visible = display(logical)
         face = font(TITLE_SIZE)
         room = box[2] - box[0] - 40
-        if frame.draw.textlength(shown, font=face) > room:
-            while shown and frame.draw.textlength(shown + "…", font=face) > room:
-                shown = shown[:-1]
-            shown += "…"
-        _left, ascent, _right, descent = frame.draw.textbbox((0, 0), shown, font=face)
-        text_x = MARGIN + 20
+        if frame.draw.textlength(visible, font=face) > room:
+            while logical and frame.draw.textlength(display(logical) + "…", font=face) > room:
+                logical = logical[:-1]
+            logical += "…"
+            visible = display(logical)
+        _left, ascent, _right, descent = frame.draw.textbbox((0, 0), visible, font=face)
+        text_width = frame.draw.textlength(visible, font=face)
+        if hebrew_layout(logical):
+            text_x = box[2] - 20 - text_width
+        else:
+            text_x = MARGIN + 20
         text_y = top + (height - (descent - ascent)) / 2 - ascent
-        frame.draw.text((text_x, text_y), shown, font=face, fill=INK if value else MUTED)
-        frame.mark(shown, frame.draw.textbbox((text_x, text_y), shown, font=face))
+        frame.draw.text((text_x, text_y), visible, font=face, fill=INK if value else MUTED)
+        frame.mark(logical, frame.draw.textbbox((text_x, text_y), visible, font=face))
         frame.hit(box, action, label)
         return box[3]
 
@@ -2006,7 +2017,8 @@ class GpgUI:
         title = "Email" if self.bip85_field == "email" else "Name"
         frame.header(title, "back")
         box = (MARGIN, HEADER + 16, WIDTH - MARGIN, HEADER + 88)
-        self.app._paint_hscroll_field(frame, box, self.bip85_draft, len(self.bip85_draft), title)
+        placeholder = t("Optional" if self.bip85_field == "email" else "Required")
+        self.app._paint_hscroll_field(frame, box, self.bip85_draft, len(self.bip85_draft), placeholder)
         frame.button(box[3] + 12, "Save", "gpg-bip85-text-save")
         self.app._passphrase_keyboard(frame)
 

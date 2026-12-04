@@ -549,3 +549,42 @@ def test_the_backup_paragraph_and_progress_status_are_hebrew():
     copying = next(item for item in app.texts if item["text"].startswith("העתקת התמונה"))
     assert abs((_box(copying)[0] + _box(copying)[2]) / 2 - WIDTH / 2) <= 8
     assert _box(copying)[3] < HEIGHT - 138
+
+
+def test_bip85_primary_key_fields_are_hebrew_and_stay_on_the_page():
+    set_language("he")
+    app = App()
+    set_language("he")
+    app.screen = "gpg-bip85-details"
+    app.render()
+    for label in ("שם", "שדה חובה", "אימייל", "שדה רשות", "ללא תפוגה"):
+        assert _one(app.texts, label)
+    created = [item for item in app.texts if item["text"].startswith("זמן היצירה")]
+    assert created
+    assert any("2009-01-03 18:15:05 UTC" in item["text"] for item in app.texts)
+    assert any(item["text"].startswith("עפ״י BIP-85") for item in app.texts)
+    for item in created:
+        assert MARGIN - 2 <= _box(item)[0] and _box(item)[2] <= WIDTH - MARGIN + 2
+    required = _one(app.texts, "שדה חובה")
+    assert _box(required)[0] >= MARGIN
+    assert _box(required)[2] <= WIDTH - MARGIN
+    assert _box(required)[2] >= WIDTH - MARGIN - 28
+    app.gpg.bip85_name = "Ada"
+    app.render()
+    for item in list(app.texts) + list(app.hits):
+        left, _top, right, bottom = _box(item)
+        assert 0 <= left <= right <= WIDTH, item.get("text") or item.get("label")
+        assert bottom <= HEIGHT, item.get("text") or item.get("label")
+    assert _one(app.hits, "יצירת מפתח")["action"] == "gpg-bip85-create"
+    app.gpg.bip85_field = "email"
+    app.screen = "gpg-bip85-text"
+    app.render()
+    title = _one(app.texts, "אימייל")
+    assert abs((_box(title)[0] + _box(title)[2]) / 2 - WIDTH / 2) <= 8
+    optional = _one(app.texts, "שדה רשות")
+    assert MARGIN <= _box(optional)[0] and _box(optional)[2] <= WIDTH - MARGIN
+    app.gpg.bip85_field = "name"
+    app.render()
+    assert abs((_box(_one(app.texts, "שם"))[0] + _box(_one(app.texts, "שם"))[2]) / 2 - WIDTH / 2) <= 8
+    required = _one(app.texts, "שדה חובה")
+    assert MARGIN <= _box(required)[0] and _box(required)[2] <= WIDTH - MARGIN
