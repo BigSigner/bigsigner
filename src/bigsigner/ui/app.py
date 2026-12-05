@@ -6459,17 +6459,30 @@ class App:
 
     def _zoom_button(self, frame: Frame, box, label: str, enabled: bool, action: str):
         fill = BLUE if enabled else (186, 190, 196)
-        text = WHITE if enabled else (132, 136, 142)
+        ink = WHITE if enabled else (132, 136, 142)
         frame.draw.rounded_rectangle(box, radius=14, fill=fill)
-        face = font(TITLE_SIZE)
-        bbox = frame.draw.textbbox((0, 0), label, font=face)
+        visible = t(label)
+        room_w = box[2] - box[0] - 12
+        room_h = box[3] - box[1] - 8
+        size = TITLE_SIZE
+        face = font(size)
+        shown = display(visible)
+        while size > 18:
+            bbox = frame.draw.textbbox((0, 0), shown, font=face)
+            if bbox[2] - bbox[0] <= room_w and bbox[3] - bbox[1] <= room_h:
+                break
+            size -= 1
+            face = font(size)
+            shown = display(visible)
+        bbox = frame.draw.textbbox((0, 0), shown, font=face)
         text_w = bbox[2] - bbox[0]
         text_h = bbox[3] - bbox[1]
         x = box[0] + (box[2] - box[0] - text_w) / 2
         y = box[1] + (box[3] - box[1] - text_h) / 2 - bbox[1]
-        frame.draw.text((x, y), label, font=face, fill=text)
+        frame.draw.text((x, y), shown, font=face, fill=ink)
+        frame.mark(visible, frame.draw.textbbox((x, y), shown, font=face))
         if enabled:
-            frame.hit(box, action, label)
+            frame.hit(box, action, visible)
 
     def _drawer(self, frame: Frame):
         overlay = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 90))

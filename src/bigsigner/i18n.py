@@ -59,6 +59,9 @@ _SAVED = re.compile(r"^Saved (.+)\.$")
 _MULTISIG_LIMIT = re.compile(r"^A multisig wallet can have at most (\d+) keys\.$")
 _SELECT_KEYS = re.compile(r"^Select at least (\d+) keys\.$")
 _INDEX_RANGE = re.compile(r"^The index must be between 0 and (\d+)\.$")
+_DATE_WORD = {"Year": "שנה", "Month": "חודש", "Day": "יום", "Hour": "שעה", "Minute": "דקה"}
+_DATE_UTC = re.compile(r"^(Year|Month|Day|Hour|Minute) \(UTC\): (\d+) to (\d+)\.$")
+_DATE_LIMIT = re.compile(r"^(Year|Month|Day|Hour|Minute) must be between (\d+) and (\d+)\.$")
 _NETWORK_SWITCH = re.compile(
     r"^You are switching to ([^,]+), a network intended for developers\. "
     r"You will not receive or send real Bitcoin\.$"
@@ -433,6 +436,8 @@ _HEBREW_OPEN = (
     ),
     (_LOCK_HEIGHT, lambda m: f"נעילת זמן מוחלטת: אחרי גובה בלוק {m.group(1)}"),
     (_LOCK_TIME, lambda m: f"נעילת זמן מוחלטת: {_ltr(m.group(1))}"),
+    (_DATE_UTC, lambda m: f"{_DATE_WORD[m.group(1)]} {_ltr('(UTC): ' + m.group(2))} עד {_ltr(m.group(3))}."),
+    (_DATE_LIMIT, lambda m: f"יש להזין {_DATE_WORD[m.group(1)]} בין {_ltr(m.group(2))} ל-{_ltr(m.group(3))}."),
 )
 
 

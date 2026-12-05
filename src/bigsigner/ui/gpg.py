@@ -21,12 +21,12 @@ from ..i18n import display, hebrew, hebrew_layout, t
 from .canvas import BLUE, BODY_SIZE, HEADER, HEIGHT, INK, LINE, MARGIN, MUTED, PAPER, RED, TITLE_SIZE, WARNING, WHITE, WIDTH, Frame, Icons, font, wrap
 
 
-DATE_NOTE = "Some GPG signatures and keys expire. Set the current date so they can be checked correctly. The air-gapped device has no reliable clock."
-SUBKEY_TIME_NOTE = "This time is written on the new subkey. The air-gapped device has no reliable clock."
+DATE_NOTE = "Some GPG signatures and keys expire. Enter the current date to ensure it can be verified correctly. The air-gapped device does not have a synchronized clock of its own."
+SUBKEY_TIME_NOTE = "This time is recorded in the new subkey as its creation time. The air-gapped device does not have a synchronized clock of its own."
 EXPIRE_NOTE = "This is the UTC time when the subkey expires."
 SIGN_NOTE = "Signing a file requires this key's private key."
 SIGN_PASSPHRASE_NOTE = "Signing a file requires a key with no passphrase."
-SIGN_TIME_NOTE = "This time is written on the signature. The air-gapped device has no reliable clock."
+SIGN_TIME_NOTE = "This time is recorded in the signature as its creation time. The air-gapped device does not have a synchronized clock of its own."
 ENCRYPT_TIME_NOTE = "This time is written on the encrypted file. The air-gapped device has no reliable clock."
 BIP85_EXPIRE_NOTE = "This date is written on the certificate. It does not change the private key."
 BIP85_WAIT_NOTE = "This can take over a minute."
@@ -91,15 +91,15 @@ class GpgUI:
         self.app = app
         self.backend = backend or _default_gpg_backend()
         self.date = dict(year=2026, month=6, day=15)
-        self.subkey_clock = dict(year=2026, month=6, day=15, hour=0, minute=0)
+        self.subkey_clock = dict(year=2026, month=6, day=15, hour=13, minute=30)
         self.clock = "date"
         self.operation = ""
         self.subkey_algo = "ed25519"
         self.subkey_usage = "sign"
         self.subkey_expire = None
         self.expire_clock = dict(year=2027, month=6, day=15, hour=0)
-        self.sign_clock = dict(year=2026, month=6, day=15, hour=0, minute=0)
-        self.encrypt_clock = dict(year=2026, month=6, day=15, hour=0, minute=0)
+        self.sign_clock = dict(year=2026, month=6, day=15, hour=13, minute=30)
+        self.encrypt_clock = dict(year=2026, month=6, day=15, hour=13, minute=30)
         self.encrypt_mode = "key"
         self.sign_fingerprint = ""
         self.sign_relative = ""
@@ -710,6 +710,20 @@ class GpgUI:
         relative, storage = self.verify_relative, self.verify_storage
         self.start("verify", lambda: self.backend.verify(relative, storage, self.timestamp(), False), replace=True)
 
+    def _date_fit(self, frame, note, footer, count, limit):
+        """Note size and field stride that keep the footer above the pinned button."""
+        note_size = 28
+        width = WIDTH - 2 * MARGIN
+        footer_h = len(wrap(frame.draw, t(footer), font(24), width) or [""]) * 32
+        while True:
+            note_h = len(wrap(frame.draw, t(note), font(note_size), width) or [""]) * (note_size + 8)
+            field_top = HEADER + 16 + note_h + 16
+            room = limit - footer_h - field_top
+            stride = min(80, room // count) if count else 80
+            if not count or stride >= 80 or note_size <= 22:
+                return note_size, max(64, min(80, stride if count else 80))
+            note_size -= 2
+
     def date_screen(self, frame):
         app = self.app
         kind = self.clock if self.clock in ("subkey", "expire", "sign", "encrypt", "bip85") else "date"
@@ -721,25 +735,37 @@ class GpgUI:
                   "encrypt": ("year", "month", "day", "hour", "minute"),
                   "date": ("year", "month", "day"),
                   "bip85": ("year", "month", "day")}
-        footers = {"subkey": "Seconds are 00 UTC.", "expire": "Minutes are 00 UTC.",
-                   "sign": "Seconds are 00 UTC.", "encrypt": "Seconds are 00 UTC.",
+        footers = {"subkey": "24-Hour Time Format", "expire": "Minutes are 00 UTC.",
+                   "sign": "24-Hour Time Format", "encrypt": "24-Hour Time Format",
                    "date": "UTC · 00:00:00", "bip85": "The time is 00:00:00 UTC."}
-        frame.header({"subkey": "Time", "expire": "Expires", "sign": "Time", "encrypt": "Time", "date": "Date", "bip85": "Expires"}[kind], "back")
-        y = frame.text(notes[kind], MARGIN, HEADER + 16, size=28)
+        frame.header({"subkey": "Date & Time", "expire": "Expires", "sign": "Date & Time", "encrypt": "Date & Time", "date": "Date", "bip85": "Expires"}[kind], "back")
+        pinned = HEIGHT - 110
+        if kind in ("expire", "bip85"):
+            pinned -= 16 + frame.button_height("No Expiration")
+        note_size, stride = self._date_fit(frame, notes[kind], footers[kind], len(fields[kind]), pinned - 12)
+        y = frame.text(notes[kind], MARGIN, HEADER + 16, size=note_size)
         y += 16
         clock = self.active_clock()
         for name in fields[kind]:
             lo, hi = self.limits(name)
             app._brightness_button(frame, (MARGIN, y, MARGIN + 64, y + 64), "-", clock[name] > lo, f"gpg-date-step:{name}:-1")
             app._brightness_button(frame, (WIDTH - MARGIN - 64, y, WIDTH - MARGIN, y + 64), "+", clock[name] < hi, f"gpg-date-step:{name}:1")
-            label = name.title() + ": "
+            label = t(name.title() + ": ")
             value = str(clock[name]) if name == "year" else f"{clock[name]:02d}"
             face = font(TITLE_SIZE)
-            x = (WIDTH - frame.draw.textlength(label + value, font=face)) / 2
-            frame.text(label, x, y + 10, size=TITLE_SIZE, fill=MUTED)
-            frame.text(value, x + frame.draw.textlength(label, font=face), y + 10, size=TITLE_SIZE)
+            shown = display(label)
+            label_w = frame.draw.textlength(shown, font=face)
+            value_w = frame.draw.textlength(value, font=face)
+            if hebrew_layout(label):
+                value_x = (WIDTH - label_w - value_w) / 2
+                label_x = value_x + value_w
+            else:
+                label_x = (WIDTH - label_w - value_w) / 2
+                value_x = label_x + label_w
+            frame.text(label, label_x, y + 10, size=TITLE_SIZE, fill=MUTED)
+            frame.text(value, value_x, y + 10, size=TITLE_SIZE)
             frame.hit((MARGIN + 76, y, WIDTH - MARGIN - 76, y + 64), f"gpg-date-edit:{name}", name.title())
-            y += 80
+            y += stride
         frame.text(footers[kind], MARGIN, y, size=24, fill=MUTED)
         if kind in ("expire", "bip85"):
             set_top = HEIGHT - 110

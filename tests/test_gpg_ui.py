@@ -562,10 +562,13 @@ def test_add_subkey_mixes_the_camera_hash_and_uses_the_typed_time(monkeypatch):
     _tap(app, "Continue")
     assert app.screen == "gpg-subkey-time"
     app.render()
+    assert any(item["text"] == "Date & Time" for item in app.texts)
     assert any(item["text"].startswith("Hour:") for item in app.texts)
     assert any(item["text"].startswith("Minute:") for item in app.texts)
+    assert any(item["text"] == "13" for item in app.texts)
+    assert any(item["text"] == "30" for item in app.texts)
     button = next(hit for hit in app.hits if hit["label"] == "Add a Subkey")
-    seconds = next(item for item in app.texts if item["text"] == "Seconds are 00 UTC.")
+    seconds = next(item for item in app.texts if item["text"] == "24-Hour Time Format")
     assert seconds["box"][3] < button["box"][1]
     app.gpg.set_date("hour", 3)
     app.gpg.set_date("minute", 4)
@@ -940,7 +943,7 @@ def test_encrypt_to_selects_encryption_subkeys_and_names_the_armored_file():
     assert app.screen == "gpg-encrypt-time"
     _tap(app, "Encrypt")
     _settle(app)
-    assert app.gpg.backend.calls[-1] == ("encrypt", (SUB_FPR,), "key.asc", "key.asc.enc.asc", "sd", 1781481600)
+    assert app.gpg.backend.calls[-1] == ("encrypt", (SUB_FPR,), "key.asc", "key.asc.enc.asc", "sd", 1781530200)
     assert app.screen == "gpg-result"
 
 
@@ -982,7 +985,7 @@ def test_aes256_encryption_takes_a_password_or_a_password_file_then_the_camera()
     _tap(app, "Encrypt")
     _settle(app)
     assert app.gpg.backend.calls[-2][0] == "mix"
-    assert app.gpg.backend.calls[-1] == ("encrypt-symmetric", "note.txt", "note.txt.enc.asc", "sd", "hunter2", 1781481600)
+    assert app.gpg.backend.calls[-1] == ("encrypt-symmetric", "note.txt", "note.txt.enc.asc", "sd", "hunter2", 1781530200)
     assert app.gpg.encrypt_password == ""
 
     typed = _app(files={"note.txt": "hello", "note.txt.enc.asc": "old"})
@@ -1005,7 +1008,7 @@ def test_aes256_encryption_takes_a_password_or_a_password_file_then_the_camera()
     assert typed.screen == "gpg-encrypt-time"
     _tap(typed, "Encrypt")
     _settle(typed)
-    assert typed.gpg.backend.calls[-1] == ("encrypt-symmetric", "note.txt", "note.txt.enc (1).asc", "sd", "secret", 1781481600)
+    assert typed.gpg.backend.calls[-1] == ("encrypt-symmetric", "note.txt", "note.txt.enc (1).asc", "sd", "secret", 1781530200)
 
 
 def test_decrypt_asks_for_a_password_only_when_the_message_is_symmetric():

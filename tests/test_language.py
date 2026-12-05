@@ -389,7 +389,9 @@ def test_the_seed_key_screen_uses_the_seed_key_wording():
     assert t("Load Key from QR Code") == "טעינת מפתח מקוד QR"
     assert t("Derive Key from Bitcoin Seed (BIP-85)") == "גזירת מפתח ממילות מפתח (BIP-85)"
     assert t("Entropy was added to the OS.") == "האקראיות נוספה למערכת ההפעלה."
-    assert t("GPG keys stay in RAM and are cleared when the power is off.") == "מפתחות GPG נשארים ב-RAM ונמחקים עם כיבוי החשמל."
+    assert t("GPG keys stay in RAM and are cleared when the power is off.") == (
+        "מפתחות GPG נשארים בזכרון המהיר ונמחקים עם ניתוק החשמל."
+    )
     assert t("Point the camera at a picture that contains many varied, random details, not just plain surfaces.") == (
         "יש לכוון את המצלמה לתמונה שמכילה הרבה פרטים מגוונים ואקראיים, ולא סתם משטחים חלקים."
     )
@@ -588,3 +590,108 @@ def test_bip85_primary_key_fields_are_hebrew_and_stay_on_the_page():
     assert abs((_box(_one(app.texts, "שם"))[0] + _box(_one(app.texts, "שם"))[2]) / 2 - WIDTH / 2) <= 8
     required = _one(app.texts, "שדה חובה")
     assert MARGIN <= _box(required)[0] and _box(required)[2] <= WIDTH - MARGIN
+
+
+def test_zoom_direction_buttons_are_hebrew_and_stay_inside():
+    set_language("he")
+    app = App()
+    set_language("he")
+    app.qr_text = "hello"
+    app.qr_kind = "plain"
+    app.qr_zoom = (1, 1)
+    app.screen = "qr"
+    app.render()
+    buttons = {
+        "למעלה": "zoom-up",
+        "שמאל": "zoom-left",
+        "ימין": "zoom-right",
+        "למטה": "zoom-down",
+    }
+    boxes = {}
+    for label, action in buttons.items():
+        text = _one(app.texts, label)
+        hit = _one(app.hits, label)
+        assert hit["action"] == action
+        left, top, right, bottom = _box(text)
+        box = _box(hit)
+        boxes[label] = box
+        assert box[0] <= left and right <= box[2], label
+        assert box[1] <= top and bottom <= box[3], label
+    assert boxes["שמאל"][2] < boxes["ימין"][0]
+    assert boxes["למעלה"][3] < boxes["למטה"][1]
+
+
+def test_the_time_screen_title_and_note_are_hebrew():
+    set_language("he")
+    assert t(
+        "Some GPG signatures and keys expire. Enter the current date to ensure it can be verified correctly. "
+        "The air-gapped device does not have a synchronized clock of its own."
+    ).startswith("חלק מחתימות ומפתחות GPG פוקעים. יש להזין את התאריך הנוכחי")
+    assert "שעון מסונכרן משלו" in t(
+        "This time is recorded in the new subkey as its creation time. "
+        "The air-gapped device does not have a synchronized clock of its own."
+    )
+    assert t(
+        "This time is recorded in the signature as its creation time. "
+        "The air-gapped device does not have a synchronized clock of its own."
+    ).startswith("זמן זה נרשם בחתימה כזמן היצירה שלה.")
+    app = App()
+    set_language("he")
+    screens = (
+        ("date", "gpg-date", "המשך"),
+        ("subkey", "gpg-subkey-time", "הוספת מפתח משנה"),
+        ("sign", "gpg-sign-time", "חתימה על קובץ"),
+        ("encrypt", "gpg-encrypt-time", "הצפנה"),
+    )
+    for clock, screen, button_label in screens:
+        app.gpg.clock = clock
+        app.screen = screen
+        app.render()
+        button = _one(app.hits, button_label)
+        for item in app.texts:
+            left, _top, right, bottom = _box(item)
+            assert MARGIN - 4 <= left and right <= WIDTH - MARGIN + 4, item["text"]
+            assert bottom <= HEIGHT, item["text"]
+            if item["text"] != button_label:
+                assert bottom <= _box(button)[1], item["text"]
+    app.gpg.clock = "sign"
+    app.screen = "gpg-sign-time"
+    app.render()
+    title = _one(app.texts, "תאריך")
+    assert abs((_box(title)[0] + _box(title)[2]) / 2 - WIDTH / 2) <= 8
+    assert any(item["text"] == "13" for item in app.texts)
+    assert any(item["text"] == "30" for item in app.texts)
+
+
+def test_date_field_names_are_hebrew_and_stay_between_the_steppers():
+    set_language("he")
+    assert t("Year: ") == "שנה: "
+    assert t("Month: ") == "חודש: "
+    assert t("Day: ") == "יום: "
+    assert t("Hour: ") == "שעה: "
+    assert t("Minute: ") == "דקה: "
+    assert t("Set Minute") == "קביעת דקה"
+    assert t("Hour (UTC): 0 to 23.").startswith("שעה ")
+    assert "0" in t("Hour (UTC): 0 to 23.") and "23" in t("Hour (UTC): 0 to 23.") and "עד" in t("Hour (UTC): 0 to 23.")
+    assert t("Year must be between 1970 and 9999.").startswith("יש להזין שנה בין ")
+    app = App()
+    set_language("he")
+    app.gpg.clock = "sign"
+    app.screen = "gpg-sign-time"
+    app.render()
+    steppers = [hit for hit in app.hits if hit["action"].startswith("gpg-date-step:")]
+    for word in ("שנה: ", "חודש: ", "יום: ", "שעה: ", "דקה: "):
+        item = _one(app.texts, word)
+        left, top, right, _bottom = _box(item)
+        row = [hit for hit in steppers if _box(hit)[1] <= top and top <= _box(hit)[3]]
+        assert len(row) == 2, word
+        minus, plus = sorted(row, key=lambda hit: _box(hit)[0])
+        assert _box(minus)[2] < left and right < _box(plus)[0], word
+    app.gpg.edit_field = "minute"
+    app.screen = "gpg-number"
+    app.render()
+    title = _one(app.texts, "קביעת דקה")
+    assert abs((_box(title)[0] + _box(title)[2]) / 2 - WIDTH / 2) <= 8
+    hint = next(item for item in app.texts if item["text"].startswith("דקה"))
+    assert "59" in hint["text"]
+    assert MARGIN - 4 <= _box(hint)[0] and _box(hint)[2] <= WIDTH - MARGIN + 4
