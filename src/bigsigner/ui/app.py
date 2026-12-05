@@ -3696,7 +3696,7 @@ class App:
     def _wallet_kind_line(self, wallet) -> str:
         kind = t("Taproot") if wallet.role == SINGLESIG_TAPROOT else t("Native-Segwit")
         if wallet.multisig:
-            return f"{wallet.threshold}-of-{len(wallet.fingerprints)} {kind}"
+            return t(f"{wallet.threshold}-of-{len(wallet.fingerprints)} {kind}")
         return kind
 
     def _wallet_title(self, wallet) -> str:
@@ -4345,13 +4345,17 @@ class App:
 
     def _nonzero_account_note(self, frame: Frame, y: int, paint: bool, offset: int, left: int, right: int) -> int:
         size = ACCOUNT_NONZERO_NOTE_SIZE
+        logical = t(ACCOUNT_NONZERO_NOTE)
         face = font(size)
-        lines = wrap(frame.draw, ACCOUNT_NONZERO_NOTE, face, right - left) or [""]
+        lines = wrap(frame.draw, logical, face, right - left) or [""]
+        reorder = hebrew_layout(logical)
         shown = y - offset
         for line in lines:
             if paint and HEADER <= shown < HEIGHT:
-                frame.draw.text((left, shown), line, font=face, fill=WARNING)
-                frame.mark(line, frame.draw.textbbox((left, shown), line, font=face))
+                drawn = display(line) if reorder else line
+                draw_x = right - frame.draw.textlength(drawn, font=face) if reorder else left
+                frame.draw.text((draw_x, shown), drawn, font=face, fill=WARNING)
+                frame.mark(line, frame.draw.textbbox((draw_x, shown), drawn, font=face))
             shown += size + 8
         return y + len(lines) * (size + 8)
 
@@ -7110,7 +7114,8 @@ class App:
         sentence = self._known_keys_sentence() if known else ""
 
         def lines(value: str) -> int:
-            return len(wrap(frame.draw, value, font(TITLE_SIZE), WIDTH - 2 * MARGIN) or [""])
+            shown = t(value) if value else ""
+            return len(wrap(frame.draw, shown, font(TITLE_SIZE), WIDTH - 2 * MARGIN) or [""])
 
         def span(step: int, gap: int) -> int:
             y = HEADER + 16 if known else HEADER + 28
@@ -7140,11 +7145,18 @@ class App:
         self._still_boxes.append((0, button_top, WIDTH, HEIGHT))
 
     def _wrapped_text(self, frame: Frame, value: str, x: int, y: int, size: int, fill, step: int) -> int:
+        logical = t(value)
         face = font(size)
-        for line in wrap(frame.draw, value, face, WIDTH - x - MARGIN) or [""]:
+        limit = max(1, WIDTH - x - MARGIN)
+        reorder = hebrew_layout(logical)
+        for line in wrap(frame.draw, logical, face, limit) or [""]:
             if y < frame.clip_bottom and y + size > getattr(frame, "clip_top", HEADER):
-                frame.draw.text((x, y), line, font=face, fill=fill)
-                frame.mark(line, frame.draw.textbbox((x, y), line, font=face))
+                shown = display(line) if reorder else line
+                draw_x = x
+                if reorder and x <= MARGIN + 16:
+                    draw_x = WIDTH - MARGIN - frame.draw.textlength(shown, font=face)
+                frame.draw.text((draw_x, y), shown, font=face, fill=fill)
+                frame.mark(line, frame.draw.textbbox((draw_x, y), shown, font=face))
             y += step
         return y
 
@@ -7348,11 +7360,16 @@ class App:
         return y + size + 8
 
     def _centered_block(self, frame: Frame, value: str, y: int, size: int, fill) -> int:
+        logical = t(value)
         face = font(size)
-        for line in wrap(frame.draw, value, face, WIDTH - 2 * MARGIN) or [""]:
+        reorder = hebrew_layout(logical)
+        for line in wrap(frame.draw, logical, face, WIDTH - 2 * MARGIN) or [""]:
+            shown = display(line) if reorder else line
             if y >= HEADER:
-                width = frame.draw.textlength(line, font=face)
-                frame.draw.text(((WIDTH - width) / 2, y), line, font=face, fill=fill)
+                width = frame.draw.textlength(shown, font=face)
+                origin = ((WIDTH - width) / 2, y)
+                frame.draw.text(origin, shown, font=face, fill=fill)
+                frame.mark(line, frame.draw.textbbox(origin, shown, font=face))
             y += size + 8
         return y
 

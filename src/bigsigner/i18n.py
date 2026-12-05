@@ -62,6 +62,19 @@ _INDEX_RANGE = re.compile(r"^The index must be between 0 and (\d+)\.$")
 _DATE_WORD = {"Year": "שנה", "Month": "חודש", "Day": "יום", "Hour": "שעה", "Minute": "דקה"}
 _DATE_UTC = re.compile(r"^(Year|Month|Day|Hour|Minute) \(UTC\): (\d+) to (\d+)\.$")
 _DATE_LIMIT = re.compile(r"^(Year|Month|Day|Hour|Minute) must be between (\d+) and (\d+)\.$")
+_KNOWN_ALL = re.compile(
+    r"^All of the (multisig|singlesig) wallet's (\d+) keys were already loaded: (.+)\.$"
+)
+_KNOWN_SOME = re.compile(
+    r"^(\d+) of the (multisig|singlesig) wallet's (\d+) keys (?:was|were) already loaded: (.+)\.$"
+)
+_KNOWN_THE = re.compile(
+    r"^The (multisig|singlesig) wallet's key was already loaded: (.+)\.$"
+)
+_KIND_BOTH = re.compile(r"^(\d+) seed keys? and (\d+) external keys?$")
+_KIND_SEED = re.compile(r"^(?:a seed key|(\d+) seed keys?)$")
+_KIND_EXT = re.compile(r"^(?:an external key|(\d+) external keys?)$")
+_DETAILS_COUNT = re.compile(r"^Extended Public Key Details (\d+)/(\d+)$")
 _NETWORK_SWITCH = re.compile(
     r"^You are switching to ([^,]+), a network intended for developers\. "
     r"You will not receive or send real Bitcoin\.$"
@@ -183,12 +196,79 @@ def hebrew() -> bool:
     return _language == "he"
 
 
+_OF_N = re.compile(r"(\d+)-of-(\d+)")
+
+
+def _threshold(text: str) -> str:
+    """The multisig ratio keeps its hyphens: 2-of-3 becomes 2-מתוך-3."""
+    return _OF_N.sub(lambda m: f"{m.group(1)}-מתוך-{m.group(2)}", text)
+
+
 def _ltr(value: str) -> str:
-    return f"\u202a{value}\u202c"
+    if _OF_N.search(value) is None:
+        return f"\u202a{value}\u202c"
+    parts = []
+    last = 0
+    for match in _OF_N.finditer(value):
+        if match.start() > last:
+            parts.append(f"\u202a{value[last:match.start()]}\u202c")
+        parts.append(f"{match.group(1)}-מתוך-{match.group(2)}")
+        last = match.end()
+    if last < len(value):
+        parts.append(f"\u202a{value[last:]}\u202c")
+    return "".join(parts)
 
 
 def _kind(name: str) -> str:
     return _KIND.get(name, name)
+
+
+def _wallet_kind(name: str) -> str:
+    return "רב-חתימות" if name == "multisig" else "חד-חתימה"
+
+
+def _seed_keys(count: str | None) -> str:
+    if count is None:
+        return "מפתח מילים"
+    if count == "1":
+        return "מפתח מילים אחד"
+    return f"{count} מפתחות מילים"
+
+
+def _external_keys(count: str | None) -> str:
+    if count is None:
+        return "מפתח חיצוני"
+    if count == "1":
+        return "מפתח חיצוני אחד"
+    return f"{count} מפתחות חיצוניים"
+
+
+def _loaded_kinds(phrase: str) -> str:
+    both = _KIND_BOTH.fullmatch(phrase)
+    if both:
+        left = _seed_keys(both.group(1))
+        right = _external_keys(both.group(2))
+        if right[:1].isdigit():
+            return f"{left} ו-{right}"
+        return f"{left} ו{right}"
+    seed = _KIND_SEED.fullmatch(phrase)
+    if seed:
+        return _seed_keys(seed.group(1))
+    external = _KIND_EXT.fullmatch(phrase)
+    if external:
+        return _external_keys(external.group(1))
+    return phrase
+
+
+def _known_keys(wallet: str, kinds: str, known: str | None = None, total: str | None = None) -> str:
+    name = _wallet_kind(wallet)
+    loaded = _loaded_kinds(kinds)
+    if known is None and total is None:
+        return f"המפתח של הארנק ה{name} כבר היה טעון: {loaded}."
+    if known is None:
+        return f"כל {total} המפתחות של הארנק ה{name} כבר היו טעונים: {loaded}."
+    state = "היה טעון" if known == "1" else "היו טעונים"
+    return f"{known} מתוך {total} המפתחות של הארנק ה{name} כבר {state}: {loaded}."
 
 
 def _accounts(phrase: str) -> str:
@@ -301,7 +381,7 @@ _HEBREW_PREFIX = {
             f"חשבון: {_ltr(m.group(1))} ({'ברירת מחדל' if m.group(2) == 'default' else 'לא ברירת המחדל'})"
         ),
     ),
-    "Already": (_ALREADY_SIGNED, lambda m: f"כבר נחתם במפתח {_ltr(m.group(1))}"),
+    "Already": (_ALREADY_SIGNED, lambda m: f"הפקודה כבר נחתמה במפתח {m.group(1)}"),
     "Change ": _PLACE_LINE_PAIR,
     "Checkin": _CHECK_STEP_PAIR,
     "Confirm": (_CONFIRMED_ON, lambda m: f"אושר ב-{m.group(1)} ארנקי חומרה אחרים"),
@@ -311,7 +391,7 @@ _HEBREW_PREFIX = {
         lambda m: (
             f"לכל קלט כבר יש {_signatures(m.group(1))}. "
             f"{'נדרשת' if m.group(2) == '1' else 'נדרשות'} עוד {_signatures(m.group(2))} "
-            f"כדי להשלים ארנק זה, {m.group(3)} מתוך {m.group(4)}."
+            f"כדי להשלים ארנק זה, {m.group(3)}-מתוך-{m.group(4)}."
         ),
     ),
     "Export ": (
@@ -333,7 +413,7 @@ _HEBREW_PREFIX = {
         _SIG_NONE,
         lambda m: (
             f"לחלק מהקלטים אין חתימות. {'נדרשת' if m.group(1) == '1' else 'נדרשות'} {_signatures(m.group(1))} "
-            f"כדי להשלים פקודת העברה זו, {m.group(2)} מתוך {m.group(3)}."
+            f"כדי להשלים פקודת העברה זו, {m.group(2)}-מתוך-{m.group(3)}."
         ),
     ),
     "The dec": _WRITTEN_FILE_PAIR,
@@ -438,6 +518,13 @@ _HEBREW_OPEN = (
     (_LOCK_TIME, lambda m: f"נעילת זמן מוחלטת: {_ltr(m.group(1))}"),
     (_DATE_UTC, lambda m: f"{_DATE_WORD[m.group(1)]} {_ltr('(UTC): ' + m.group(2))} עד {_ltr(m.group(3))}."),
     (_DATE_LIMIT, lambda m: f"יש להזין {_DATE_WORD[m.group(1)]} בין {_ltr(m.group(2))} ל-{_ltr(m.group(3))}."),
+    (_KNOWN_ALL, lambda m: _known_keys(m.group(1), m.group(3), total=m.group(2))),
+    (_KNOWN_SOME, lambda m: _known_keys(m.group(2), m.group(4), m.group(1), m.group(3))),
+    (_KNOWN_THE, lambda m: _known_keys(m.group(1), m.group(2))),
+    (
+        _DETAILS_COUNT,
+        lambda m: f"פרטי מפתח ציבורי מורחב {m.group(1)}/{m.group(2)}",
+    ),
 )
 
 
@@ -472,7 +559,7 @@ def _translate_hebrew_count(text: str) -> str | None:
         return f"{number} {_PSBT_NOUN[noun.group(1)]}"
     must = _COUNT_MUST_SIGN.fullmatch(rest)
     if must:
-        return f"{number} מתוך {must.group(1)} לחתימה"
+        return f"{number}-מתוך-{must.group(1)} לחתימה"
     if _COUNT_DURATION.fullmatch(rest):
         return _duration(text)
     return None
@@ -490,13 +577,14 @@ def _translate_hebrew_open(text: str) -> str:
 
 
 def _translate_hebrew(text: str) -> str:
+    translated = None
     if len(text) >= 7:
         pair = _HEBREW_PREFIX.get(text[:7])
         if pair is not None:
             translated = _apply_pair(text, pair)
-            if translated is not None:
-                return translated
-    return _translate_hebrew_open(text)
+    if translated is None:
+        translated = _translate_hebrew_open(text)
+    return _threshold(translated)
 
 
 _TAILORED = {"he": _translate_hebrew}

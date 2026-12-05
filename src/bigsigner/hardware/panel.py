@@ -10,6 +10,10 @@ from .display import framebuffer_info, pack_image, silence_console
 from .touch import ABS_X, ABS_Y, axis_range, find_touch, flush_touch, read_points
 from .ui_dump import append_snapshot
 
+# These scans need the symbol bytes. Decoding them as text changes a Compact
+# SeedQR or a binary PSBT. A message can be Unicode, so that scan stays text.
+_RAW_SCAN = ("file", "gpg-key", "key", "descriptor", "address", "psbt")
+
 # Seconds between frames while a finger drags a list.
 DRAG_INTERVAL = 0.15
 # Transaction Signing and Address keep a pre-rendered sheet or tiles, so a
@@ -220,7 +224,7 @@ def _with_camera(app: App, camera: LiveCamera):
     if app.screen == "camera":
         app.remember_camera_frame(jpeg_bytes(shot))
     elif app.screen == "scan":
-        text = read_qr(shot, raw=True) if app.scan_kind in ("file", "gpg-key") else read_qr(shot)
+        text = read_qr(shot, raw=app.scan_kind in _RAW_SCAN)
         if text and text != camera.last_qr:
             camera.last_qr = text
             app.accept_qr(text)

@@ -1,4 +1,10 @@
-from bigsigner.seedqr import compact_bytes, standard_digits
+import sys
+from types import SimpleNamespace
+
+import pytest
+from PIL import Image
+
+from bigsigner.seedqr import compact_bytes, mnemonic_from_compact, standard_digits
 from bigsigner.ui.app import App
 
 ABANDON = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
@@ -180,3 +186,71 @@ def test_a_qr_is_ignored_after_leaving_the_scan_screen():
     app.accept_qr(ABANDON)
     assert app.screen == "keys"
     assert not app.session.fingerprints
+
+
+def _camera_payload(monkeypatch, payload: bytes):
+    from bigsigner.hardware.panel import _with_camera
+
+    def decode(image, binary=False):
+        decode.binary = binary
+        return [SimpleNamespace(type="QRCODE", data=payload)]
+
+    decode.binary = None
+    monkeypatch.setitem(sys.modules, "pyzbar", SimpleNamespace(__path__=[]))
+    monkeypatch.setitem(sys.modules, "pyzbar.pyzbar", SimpleNamespace(decode=decode))
+    camera = SimpleNamespace(
+        failed=False,
+        last_qr=None,
+        frame=lambda: Image.new("RGB", (8, 8), "white"),
+        close=lambda: None,
+    )
+    return decode, camera, _with_camera
+
+
+@pytest.mark.parametrize("entropy", [compact_bytes(ABANDON), "é".encode() * 8], ids=["entropy", "utf8"])
+def test_a_key_scan_reads_compact_seed_bytes(monkeypatch, entropy):
+    decode, camera, scan = _camera_payload(monkeypatch, entropy)
+    app = _open_scan()
+    scan(app, camera)
+    assert decode.binary is True
+    assert camera.last_qr == entropy
+    assert app.screen == "seed-review"
+    assert app.seed_words == mnemonic_from_compact(entropy).split()
+
+
+def test_a_key_scan_reads_a_standard_seed_qr(monkeypatch):
+    digits = standard_digits(ABANDON).encode()
+    _decode, camera, scan = _camera_payload(monkeypatch, digits)
+    app = _open_scan()
+    scan(app, camera)
+    assert app.screen == "seed-review"
+    assert app.seed_words == ABANDON.split()
+
+
+def test_a_descriptor_scan_names_a_compact_seed(monkeypatch):
+    _decode, camera, scan = _camera_payload(monkeypatch, "é".encode() * 8)
+    app = _open_scan()
+    app.scan_kind = "descriptor"
+    scan(app, camera)
+    assert app.screen == "load-error"
+    assert app.load_error == "This is a compact seed, not a wallet descriptor."
+
+
+def test_a_message_scan_keeps_unicode_text(monkeypatch):
+    text = "שלום"
+    _decode, camera, scan = _camera_payload(monkeypatch, text.encode())
+    app = _open_scan()
+    app.scan_kind = "message"
+    scan(app, camera)
+    assert camera.last_qr == text
+
+
+def test_a_psbt_scan_passes_the_symbol_bytes_through(monkeypatch):
+    payload = b"psbt\xff\x00\x01"
+    _decode, camera, scan = _camera_payload(monkeypatch, payload)
+    app = _open_scan()
+    app.scan_kind = "psbt"
+    seen = []
+    app.accept_qr = seen.append
+    scan(app, camera)
+    assert seen == [payload]

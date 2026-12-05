@@ -1035,8 +1035,10 @@ def _comma_centered(frame, text, y, paint, offset, size, fill) -> int:
 
 
 def _wrapped_center(frame, text, y, paint, offset, size, fill) -> int:
+    """Translate the whole line, then wrap. A later line must not stay in English."""
     face = font(size)
-    for line in wrap(frame.draw, text, face, WIDTH - 2 * MARGIN) or [""]:
+    logical = t(text)
+    for line in wrap(frame.draw, logical, face, WIDTH - 2 * MARGIN) or [""]:
         y = _centered_flow(frame, line, y, paint, offset, size, fill)
     return y
 

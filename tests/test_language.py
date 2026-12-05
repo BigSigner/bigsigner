@@ -464,7 +464,28 @@ def test_remaining_screens_and_popups_are_hebrew():
     assert t("No BIP39 word matches this.") == "אין מילה תואמת ברשימת BIP39."
     assert t("Dice 12/50") == "קובייה 12/50"
     assert t("Coins 40/128") == "מטבעות 40/128"
-    assert t("2 of 3 must sign") == "2 מתוך 3 לחתימה"
+    assert t("2 of 3 must sign") == "2-מתוך-3 לחתימה"
+    assert t("2-of-3 " + t("Native-Segwit")) == "2-מתוך-3 סגוויט-טבעי"
+    assert t("Spending from Wallet:") == "הוצאה מארנק:"
+    signed = "Already signed by key Grateful Ivory Impala 0A"
+    assert t(signed) == "הפקודה כבר נחתמה במפתח Grateful Ivory Impala 0A"
+    assert t("2-of-2 42c649e1,73c5da0a") == "2-מתוך-2 42c649e1,73c5da0a"
+    assert t(f"{t('Type:')} 2-of-2 {t('Taproot')}") == "סוג: 2-מתוך-2 טאפרוט"
+    named = t(
+        'Wallet "2-of-3 aa,bb" was already loaded. '
+        "This descriptor points to account-index 0 (default)."
+    )
+    assert "2-מתוך-3" in named and "2-of-3" not in named
+    assert "2-מתוך-3" in t(
+        "Some inputs have no signatures. 2 signatures are required to complete this 2-of-3 transaction."
+    )
+    assert "2-מתוך-3" in t(
+        "Each input already has 1 signature. 1 additional signature is required to complete this 2-of-3 wallet."
+    )
+    assert "2-מתוך-2" in t(
+        "Verify on the other hardware wallet that it participates in a multisig of exactly 2-of-2, "
+        "and its first Receive Address is:"
+    )
     assert t("Encryption") == "הצפנה"
     assert t('Delete "notes.txt"?') == 'למחוק את "\u202anotes.txt\u202c"?'
     assert t("The wallet was added successfully.") == "הארנק נוסף בהצלחה."
@@ -695,3 +716,137 @@ def test_date_field_names_are_hebrew_and_stay_between_the_steppers():
     hint = next(item for item in app.texts if item["text"].startswith("דקה"))
     assert "59" in hint["text"]
     assert MARGIN - 4 <= _box(hint)[0] and _box(hint)[2] <= WIDTH - MARGIN + 4
+
+
+def test_the_nonzero_account_note_is_hebrew():
+    from test_wallets_menu import _two_seed_multisig
+
+    set_language("he")
+    english = "Non-zero account index - make sure you have a backup."
+    hebrew = "אינדקס חשבון שאינו אפס - כדאי לוודא שקיים גיבוי."
+    assert t(english) == hebrew
+    app = _two_seed_multisig()
+    set_language("he")
+    wallet = app.session.wallets[0]
+    app.session.set_account(0, wallet.fingerprints[0], 1)
+    app.render()
+    body = " ".join(item["text"] for item in app.texts)
+    assert "אינדקס חשבון שאינו אפס" in body
+    assert "כדאי לוודא שקיים גיבוי" in body
+    lines = [item for item in app.texts if "אינדקס חשבון" in item["text"] or item["text"].startswith("כדאי")]
+    assert lines
+    for item in lines:
+        left, _top, right, bottom = _box(item)
+        assert MARGIN <= left and right <= WIDTH - MARGIN, item["text"]
+        assert bottom <= HEIGHT
+
+
+def test_already_loaded_wallet_keys_are_hebrew_and_stay_on_the_page():
+    from test_domain import ABANDON, LEGAL, expression
+    from test_wallet_import import _multisig, _single
+
+    set_language("he")
+    expected = {
+        "All of the multisig wallet's 2 keys were already loaded: 2 seed keys.": (
+            "כל 2 המפתחות של הארנק הרב-חתימות כבר היו טעונים: 2 מפתחות מילים."
+        ),
+        "All of the multisig wallet's 2 keys were already loaded: 2 external keys.": (
+            "כל 2 המפתחות של הארנק הרב-חתימות כבר היו טעונים: 2 מפתחות חיצוניים."
+        ),
+        "All of the singlesig wallet's 3 keys were already loaded: 1 seed key and 2 external keys.": (
+            "כל 3 המפתחות של הארנק החד-חתימה כבר היו טעונים: מפתח מילים אחד ו-2 מפתחות חיצוניים."
+        ),
+        "1 of the multisig wallet's 2 keys was already loaded: a seed key.": (
+            "1 מתוך 2 המפתחות של הארנק הרב-חתימות כבר היה טעון: מפתח מילים."
+        ),
+        "1 of the multisig wallet's 2 keys was already loaded: an external key.": (
+            "1 מתוך 2 המפתחות של הארנק הרב-חתימות כבר היה טעון: מפתח חיצוני."
+        ),
+        "2 of the multisig wallet's 3 keys were already loaded: 1 seed key and 1 external key.": (
+            "2 מתוך 3 המפתחות של הארנק הרב-חתימות כבר היו טעונים: מפתח מילים אחד ומפתח חיצוני אחד."
+        ),
+        "3 of the multisig wallet's 7 keys were already loaded: 1 seed key and 2 external keys.": (
+            "3 מתוך 7 המפתחות של הארנק הרב-חתימות כבר היו טעונים: מפתח מילים אחד ו-2 מפתחות חיצוניים."
+        ),
+        "The singlesig wallet's key was already loaded: a seed key.": (
+            "המפתח של הארנק החד-חתימה כבר היה טעון: מפתח מילים."
+        ),
+        "The singlesig wallet's key was already loaded: an external key.": (
+            "המפתח של הארנק החד-חתימה כבר היה טעון: מפתח חיצוני."
+        ),
+        "The multisig wallet's key was already loaded: a seed key.": (
+            "המפתח של הארנק הרב-חתימות כבר היה טעון: מפתח מילים."
+        ),
+        "Extended Public Key Details 1/2": "פרטי מפתח ציבורי מורחב 1/2",
+    }
+    for english, hebrew in expected.items():
+        assert t(english) == hebrew
+
+    first = expression(ABANDON, "m/48h/0h/0h/2h")
+    second = expression(LEGAL, "m/48h/0h/0h/2h")
+    loaded = App()
+    set_language("he")
+    loaded.session.add_mnemonic(ABANDON.split())
+    loaded.session.add_mnemonic(LEGAL.split())
+    loaded.screen = "scan"
+    loaded.scan_kind = "descriptor"
+    loaded.accept_qr(_multisig(first, second))
+    loaded.render()
+    body = " ".join(item["text"] for item in loaded.texts)
+    assert "כל 2 המפתחות" in body
+    assert "2 מפתחות מילים" in body
+    assert _one(loaded.hits, "המשך")["action"] == "external-known"
+    _page(loaded)
+
+    partial = App()
+    set_language("he")
+    partial.session.add_mnemonic(ABANDON.split())
+    partial.screen = "scan"
+    partial.scan_kind = "descriptor"
+    partial.accept_qr(_multisig(first, second))
+    partial.render()
+    partial_body = " ".join(item["text"] for item in partial.texts)
+    assert "1 מתוך 2 המפתחות" in partial_body
+    assert "מפתח מילים" in partial_body
+    assert "עומד להיטען מפתח חיצוני אחד" in partial_body
+    _page(partial)
+
+    single = App()
+    set_language("he")
+    single.session.add_mnemonic(ABANDON.split())
+    single.screen = "scan"
+    single.scan_kind = "descriptor"
+    single.accept_qr(_single(expression(ABANDON, "m/84h/0h/0h")))
+    single.render()
+    single_body = " ".join(item["text"] for item in single.texts)
+    assert "המפתח של הארנק החד-חתימה" in single_body
+    assert "מפתח מילים" in single_body
+    _page(single)
+
+
+def test_a_long_already_signed_note_stays_hebrew():
+    from bigsigner.ui.canvas import TITLE_SIZE, Frame
+    from bigsigner.ui.psbt_screen import _wrapped_center
+
+    set_language("he")
+    frame = Frame()
+    for name in ("Flag Fuchsia Dolphin E1", "Grateful Ivory Impala 0A"):
+        frame.marks.clear()
+        _wrapped_center(frame, f"Already signed by key {name}", HEADER + 16, True, 0, TITLE_SIZE, (0, 0, 0))
+        body = " ".join(item["text"] for item in frame.marks)
+        assert "הפקודה כבר נחתמה במפתח" in body
+        assert "Already signed by key" not in body
+        assert name in body
+        for item in frame.marks:
+            left, _top, right, bottom = _box(item)
+            assert MARGIN - 4 <= left and right <= WIDTH - MARGIN + 4, item["text"]
+            assert bottom <= HEIGHT
+
+
+def _page(app):
+    for item in list(app.texts) + list(app.hits):
+        left, top, right, bottom = _box(item)
+        assert 0 <= left <= right <= WIDTH, item.get("text") or item.get("label")
+        assert bottom <= HEIGHT, item.get("text") or item.get("label")
+        if top >= HEADER:
+            assert MARGIN - 4 <= left and right <= WIDTH - MARGIN + 4, item.get("text") or item.get("label")

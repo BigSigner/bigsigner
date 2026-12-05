@@ -192,13 +192,21 @@ def paste_preview(image: Image.Image, shot: Image.Image, box: tuple[int, int, in
 
 
 def read_qr(image: Image.Image, *, raw: bool = False) -> str | bytes | None:
-    """The first QR text in the picture, or None when zbar is absent or finds nothing."""
+    """The first QR payload in the picture, or None when zbar is absent or finds nothing.
+
+    Byte mode is requested unchanged. ZBar otherwise converts those bytes to
+    text, which replaces a Compact SeedQR and a binary PSBT.
+    """
     try:
         from pyzbar.pyzbar import decode
     except ImportError:
         return None
     try:
-        codes = decode(image)
+        try:
+            # SeedSigner's pyzbar maps this to ZBAR_CFG_BINARY. Stock pyzbar has no such argument.
+            codes = decode(image, binary=True)
+        except TypeError:
+            codes = decode(image)
     except Exception:
         return None
     for code in codes:
