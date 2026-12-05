@@ -402,8 +402,9 @@ In the plus button menu, "Select from Existing MultiSig Keys" shuold do the foll
 ### Wallet screen
 
 Show all the information about the wallet. The type is one line at the top: "Type: " followed by Native-Segwit, Taproot, or `<m>-of-<n>` and that kind. For each key, in order:
-- The fingerprint name, broken after the second word, with a key icon for a seed or an eye icon for an external key
+- The fingerprint name, broken after the second word, with a key icon for a seed or an eye icon for an external key. The icon stays at the side of the card, on the left in English and on the right in Hebrew, and the name is centered. A line that would run into the icon shifts just enough to clear it.
 - A fingerprint icon, then "Fingerprint: " and the fingerprint hex
+- For a seed key, a seedling icon and "First Word: " followed by the first word in lowercase, on the same side as the fingerprint line
 - An Account control
 
 The fingerprint nickname is shown without the account index. If the seed or seed+passphrase is loaded, the account control is a text field: tapping it opens a number keyboard, and any account index can be entered. That keyboard does not repeat the fingerprint name. If only xpubs are loaded and more than one account is available, it is a dropdown of those account indexes. Account 0 is labeled `0 (default)` in the field and in the menu. When only one account is available, the line reads `Account: N`, with ` (default)` after 0, and there is no dropdown. In a multisig wallet each key has its own control. When that account index is not zero, a small yellow note under the control says Non-zero account index - make sure you have a backup. A singlesig account change lasts while that wallet screen is open. Back from the wallet returns the account to the index it had when the wallet was opened.

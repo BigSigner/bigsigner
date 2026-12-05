@@ -53,7 +53,7 @@ def test_the_longest_fingerprint_name_fits():
     key_room = WIDTH - MARGIN - (MARGIN + _DETAIL_ICON + 10)
     fits_line(NAME_ON_KEY, _widest_name_line(draw, NAME_ON_KEY, 0), key_room)
     fits_line(NAME_ON_KEY, _widest_name_line(draw, NAME_ON_KEY, 1), key_room)
-    # Wallet screen: the same two lines sit to the right of the icon, inside the key card.
+    # Wallet key card: the name is centered. A line that meets the icon shifts into this room.
     wallet_room = WIDTH - 2 * (MARGIN + _WALLET_KEY_PAD) - _DETAIL_ICON - 10
     fits_line(NAME_ON_WALLET, _widest_name_line(draw, NAME_ON_WALLET, 0), wallet_room)
     fits_line(NAME_ON_WALLET, _widest_name_line(draw, NAME_ON_WALLET, 1), wallet_room)

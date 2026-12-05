@@ -798,6 +798,77 @@ def _two_seed_multisig():
     return app
 
 
+def test_a_wallet_key_name_is_centered_and_a_seed_shows_its_first_word():
+    from bigsigner.i18n import set_language
+    from bigsigner.ui.app import Icons, _DETAIL_ICON, _WALLET_KEY_PAD, _draw_name_block
+    from bigsigner.ui.canvas import Frame
+    from test_domain import LEGAL, expression, root_of
+    from test_wallet_import import _multisig
+
+    app = App()
+    app.session.add_mnemonic(ABANDON.split())
+    app.session.add_text(
+        _multisig(expression(ABANDON, "m/48h/0h/0h/2h"), expression(LEGAL, "m/48h/0h/0h/2h"))
+    )
+    app.wallet_index = 0
+    app.screen = "wallet"
+    app.render()
+    seed_fp = root_of(ABANDON).my_fingerprint
+    external_fp = root_of(LEGAL).my_fingerprint
+
+    def name_lines(fingerprint):
+        words = app.session.fingerprints[fingerprint].nickname.split()
+        return [" ".join(words[:2]), " ".join(words[2:])]
+
+    def assert_centered():
+        for line in name_lines(seed_fp) + name_lines(external_fp):
+            mark = next(item for item in app.texts if item["text"] == line)
+            left, _top, right, _bottom = mark["box"]
+            assert abs((left + right) / 2 - WIDTH / 2) <= 2, line
+            assert MARGIN <= left and right <= WIDTH - MARGIN, line
+
+    assert_centered()
+    first = next(item for item in app.texts if item["text"] == "First Word: abandon")
+    seed_hit = next(hit for hit in app.hits if hit["action"] == f"wallet-key-{seed_fp.hex()}")
+    assert first["box"][0] == MARGIN + _WALLET_KEY_PAD + _DETAIL_ICON + 10
+    assert seed_hit["box"][1] <= first["box"][1] and first["box"][3] <= seed_hit["box"][3]
+    external_hit = next(hit for hit in app.hits if hit["action"] == f"wallet-key-{external_fp.hex()}")
+    assert not any(
+        item["text"].startswith("First Word:")
+        and external_hit["box"][1] <= item["box"][1]
+        and item["box"][3] <= external_hit["box"][3]
+        for item in app.texts
+    )
+
+    set_language("he")
+    app.render()
+    assert_centered()
+    label = next(item for item in app.texts if item["text"] == "מילה ראשונה:")
+    word = next(item for item in app.texts if item["text"] == "abandon")
+    assert word["box"][2] <= label["box"][0]
+    assert label["box"][2] <= WIDTH - (MARGIN + _WALLET_KEY_PAD)
+
+    left = MARGIN + _WALLET_KEY_PAD
+    frame = Frame()
+    set_language("en")
+    _draw_name_block(
+        frame, HEADER + 20, ["Condemned Chocolate"], TITLE_SIZE, Icons.EYE, True, _DETAIL_ICON, True,
+        left=left, center=True,
+    )
+    box = frame.marks[0]["box"]
+    assert box[0] >= left + _DETAIL_ICON + 10
+    assert box[2] <= WIDTH - left
+    frame = Frame()
+    set_language("he")
+    _draw_name_block(
+        frame, HEADER + 20, ["Condemned Chocolate"], TITLE_SIZE, Icons.EYE, True, _DETAIL_ICON, True,
+        left=left, center=True,
+    )
+    box = frame.marks[0]["box"]
+    assert box[0] >= left
+    assert box[2] <= WIDTH - left - _DETAIL_ICON - 10
+
+
 def test_a_nonzero_multisig_account_shows_a_backup_note():
     from bigsigner.ui.app import ACCOUNT_NONZERO_NOTE
     from bigsigner.ui.canvas import WARNING

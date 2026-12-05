@@ -234,37 +234,51 @@ def _name_icon(has_seed: bool):
     return Icons.EYE, True
 
 
-def _draw_name_block(frame: Frame, y: int, lines: list[str], size: int, icon: str, awesome: bool, icon_size: int, paint: bool, offset: int = 0, left: int = MARGIN) -> int:
+def _draw_name_block(frame: Frame, y: int, lines: list[str], size: int, icon: str, awesome: bool, icon_size: int, paint: bool, offset: int = 0, left: int = MARGIN, center: bool = False) -> int:
     """Two name lines beside an icon, sharing the fingerprint line's outer edge.
 
-    The name is generated English. In Hebrew the icon sits on the right of those
-    words and the pair is right-aligned. The words themselves are not reordered.
+    The name is generated English. In Hebrew the icon sits on the right. On a
+    wallet key card the name is centered, and a line that would meet the icon
+    shifts just enough to clear it. Elsewhere the words stay beside the icon.
+    The words themselves are not reordered.
     """
     face = font(size)
     _left, top, _right, bottom = frame.draw.textbbox((0, 0), "Ag", font=face)
     step = size + 8
     text_mid = (top + bottom) / 2 + step * (len(lines) - 1) / 2
-    if hebrew():
-        icon_right = WIDTH - left
-        text_right = icon_right - icon_size - 10
-        if paint and y - offset + text_mid >= HEADER:
-            frame.glyph(icon, icon_right - icon_size / 2, y - offset + text_mid, icon_size, INK, awesome=awesome)
-        if paint:
-            for index, line in enumerate(lines):
-                line_y = y - offset + index * step
-                if line_y >= HEADER:
-                    width = frame.draw.textlength(line, font=face)
-                    frame.draw.text((text_right - width, line_y), line, font=face, fill=INK)
-                    frame.mark(line, frame.draw.textbbox((text_right - width, line_y), line, font=face))
-        return y + step * len(lines)
+    rtl = hebrew()
+    icon_right = WIDTH - left
+    gap = 10
+    if rtl:
+        clear_left = left
+        clear_right = icon_right - icon_size - gap
+    else:
+        clear_left = left + icon_size + gap
+        clear_right = icon_right
     if paint and y - offset + text_mid >= HEADER:
-        frame.glyph(icon, left + icon_size / 2, y - offset + text_mid, icon_size, INK, awesome=awesome)
+        icon_x = icon_right - icon_size / 2 if rtl else left + icon_size / 2
+        frame.glyph(icon, icon_x, y - offset + text_mid, icon_size, INK, awesome=awesome)
     if paint:
-        text_x = left + icon_size + 10
+        span_left = left
+        span_right = icon_right
         for index, line in enumerate(lines):
             line_y = y - offset + index * step
-            if line_y >= HEADER:
-                frame.draw.text((text_x, line_y), line, font=face, fill=INK)
+            if line_y < HEADER:
+                continue
+            width = frame.draw.textlength(line, font=face)
+            if center:
+                text_x = (span_left + span_right - width) / 2
+                if text_x < clear_left:
+                    text_x = clear_left
+                if text_x + width > clear_right:
+                    text_x = clear_right - width
+            elif rtl:
+                text_x = clear_right - width
+            else:
+                text_x = clear_left
+            frame.draw.text((text_x, line_y), line, font=face, fill=INK)
+            if center or rtl:
+                frame.mark(line, frame.draw.textbbox((text_x, line_y), line, font=face))
     return y + step * len(lines)
 BOOT_HOLD = 1.0
 NOTICE_HOLD = 4.0
@@ -3231,15 +3245,15 @@ class App:
                 return text_size, icon
         return 28, 28
 
-    def _first_word_line(self, frame: Frame, y: int, word: str, text_size: int, icon_size: int) -> None:
+    def _first_word_line(self, frame: Frame, y: int, word: str, text_size: int, icon_size: int, left: int = MARGIN) -> None:
         """The seedling icon and the seed's first word, aligned with the fingerprint line."""
         face = font(text_size)
+        right = WIDTH - left
         if hebrew_layout(t("First Word:")):
             label = t("First Word:")
             shown = display(label)
             _left, top, _right, bottom = frame.draw.textbbox((0, 0), shown, font=face)
             text_y = y + (icon_size - (bottom - top)) / 2 - top
-            right = WIDTH - MARGIN
             frame.glyph(Icons.SEED, right - icon_size / 2, y + icon_size / 2, icon_size, MUTED, awesome=True)
             label_w = frame.draw.textlength(shown, font=face)
             label_x = right - icon_size - 10 - label_w
@@ -3251,11 +3265,11 @@ class App:
             frame.draw.text((label_x, text_y), shown, font=face, fill=MUTED)
             frame.mark(label, frame.draw.textbbox((label_x, text_y), shown, font=face))
             return
-        frame.glyph(Icons.SEED, MARGIN + icon_size / 2, y + icon_size / 2, icon_size, MUTED, awesome=True)
+        frame.glyph(Icons.SEED, left + icon_size / 2, y + icon_size / 2, icon_size, MUTED, awesome=True)
         label = f"First Word: {word}"
         _left, top, _right, bottom = frame.draw.textbbox((0, 0), label, font=face)
         text_y = y + (icon_size - (bottom - top)) / 2 - top
-        x = MARGIN + icon_size + 10
+        x = left + icon_size + 10
         frame.draw.text((x, text_y), label, font=face, fill=MUTED)
         frame.mark(label, frame.draw.textbbox((x, text_y), label, font=face))
 
@@ -4272,12 +4286,18 @@ class App:
             paint,
             offset,
             left,
+            center=True,
         )
         if paint and y - offset >= HEADER:
             frame.fingerprint_line(
                 y - offset, fingerprint.hex(), text_size=TITLE_SIZE, icon_size=_DETAIL_ICON, left=left,
             )
         y += _DETAIL_ICON + 8
+        if has_seed:
+            word = next(item.mnemonic[0] for item in record.keys if item.has_seed).lower()
+            if paint and HEADER <= y - offset < HEIGHT:
+                self._first_word_line(frame, y - offset, word, TITLE_SIZE, _DETAIL_ICON, left)
+            y += _DETAIL_ICON + 8
         if paint:
             hit_top = max(HEADER, card_top - offset)
             hit_bottom = y - offset

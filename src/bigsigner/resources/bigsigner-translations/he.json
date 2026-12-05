@@ -423,7 +423,7 @@
   "Plain QR is unavailable. This descriptor is too long for one QR code.": "QR רגיל אינו זמין. מתאר זה ארוך מדי לקוד QR אחד.",
   "A Native-Segwit multisig descriptor can list its key expressions in any order. The checksum changes with that order.": "מתאר רב-חתימות סגוויט-טבעי יכול לפרט את ביטויי המפתח בכל סדר. סכום הביקורת משתנה עם הסדר.",
   "Some hardware wallets don't show the key expression as text but only as a QR code. You can use the scanner above to verify them.": "חלק מארנקי החומרה מציגים את ביטוי המפתח רק כקוד QR, לא כטקסט. אפשר להשתמש בסורק שלמעלה כדי לאמת אותם.",
-  "Changing the account index of a multisig wallet is an advanced feature. Losing the exact sequence of account indexes you used might make it impossible to recover the funds.": "שינוי אינדקס החשבון של ארנק רב-חתימות הוא אפשרות מתקדמת. איבוד הרצף המדויק של אינדקסי החשבון עלול למנוע שחזור של הכספים.",
+  "Changing the account index of a multisig wallet is an advanced feature. Losing the exact sequence of account indexes you used might make it impossible to recover the funds.": "שינוי אינדקס החשבון של ארנק רב-חתימות הוא אפשרות מתקדמת. איבוד הרצף המדויק של אינדקסי החשבון עלול להקשות מאוד על גישה לכסף.",
   "If you don't have a file or QR code from a wallet app, go back and select the address you want to sign a message with.": "אם אין קובץ או קוד QR מיישום ארנק, יש לחזור ולבחור את הכתובת שאיתה לחתום על הודעה.",
   "There is more content in the text area. Scroll all the way down.": "יש עוד תוכן באזור הטקסט. יש לגלול עד הסוף.",
   "Ends with a space.": "מסתיים ברווח.",
