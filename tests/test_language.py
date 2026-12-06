@@ -469,6 +469,18 @@ def test_remaining_screens_and_popups_are_hebrew():
     assert t("Spending from Wallet:") == "הוצאה מארנק:"
     signed = "Already signed by key Grateful Ivory Impala 0A"
     assert t(signed) == "הפקודה כבר נחתמה במפתח Grateful Ivory Impala 0A"
+    lock_note = (
+        "Modern wallets often set a block-height locktime close to the current block height, "
+        "in order to discourage miners from rewriting recent blocks (a.k.a. reorgs). "
+        "If you did not set a custom locktime and you want to broadcast this transaction right away, "
+        "check that the current block height is above 159408."
+    )
+    assert t(lock_note) == (
+        "ארנקים מודרניים קובעים לעיתים קרובות נעילת זמן לפי גובה בלוק, "
+        "קרוב לגובה הבלוק הנוכחי, כדי להרתיע כורים מלשכתב בלוקים אחרונים (כלומר reorgs). "
+        "אם לא נקבעה נעילת זמן מותאמת אישית ויש לשדר את פקודת ההעברה מיד, "
+        "יש לבדוק שגובה הבלוק הנוכחי מעל 159408."
+    )
     assert t("2-of-2 42c649e1,73c5da0a") == "2-מתוך-2 42c649e1,73c5da0a"
     assert t(f"{t('Type:')} 2-of-2 {t('Taproot')}") == "סוג: 2-מתוך-2 טאפרוט"
     named = t(

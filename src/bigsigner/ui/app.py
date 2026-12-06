@@ -3687,7 +3687,7 @@ class App:
         y = HEADER + 24
         cards = []
         if not self.session.wallets:
-            frame.text("No wallets yet. Open a key and create one, or press the plus button.", MARGIN, y, size=BODY_SIZE)
+            frame.text("No wallets yet. Press the plus button to add a new wallet.", MARGIN, y, size=BODY_SIZE)
         for index, wallet in enumerate(self.session.wallets):
             cards.append((y, index, wallet))
             y += self._wallet_card_height(wallet) + 14

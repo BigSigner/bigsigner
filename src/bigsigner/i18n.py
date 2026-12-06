@@ -102,6 +102,12 @@ _PLACE_LINE = re.compile(r"^(Receive|Change) Address (?:#(\d+)|(\d+\u2026?))$")
 _LOCK_HEIGHT = re.compile(r"^Absolute Locktime: After block height (\d+)$")
 _LOCK_TIME = re.compile(r"^Absolute Locktime: (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} UTC)$")
 _MINE_HEIGHT = re.compile(r"^This transaction can be mined only after block height (\d+)\.$")
+_LOCK_NOTE = re.compile(
+    r"^Modern wallets often set a block-height locktime close to the current block height, "
+    r"in order to discourage miners from rewriting recent blocks \(a\.k\.a\. reorgs\)\. "
+    r"If you did not set a custom locktime and you want to broadcast this transaction right away, "
+    r"check that the current block height is above (\d+)\.$"
+)
 _RELATIVE_INPUT = re.compile(
     r"^Input (\d+) uses a relative locktime\.( This is an additional requirement on top of the absolute locktime\.)?$"
 )
@@ -399,6 +405,15 @@ _HEBREW_PREFIX = {
         lambda m: None if m.group(1) == "Subkey" else f"ייצוא מפתח משנה פרטי ל{_roles(m.group(1))}",
     ),
     "Input #": (_INPUT_NUMBER, lambda m: f"קלט #{m.group(1)}"),
+    "Modern ": (
+        _LOCK_NOTE,
+        lambda m: (
+            "ארנקים מודרניים קובעים לעיתים קרובות נעילת זמן לפי גובה בלוק, "
+            "קרוב לגובה הבלוק הנוכחי, כדי להרתיע כורים מלשכתב בלוקים אחרונים (כלומר reorgs). "
+            "אם לא נקבעה נעילת זמן מותאמת אישית ויש לשדר את פקודת ההעברה מיד, "
+            f"יש לבדוק שגובה הבלוק הנוכחי מעל {m.group(1)}."
+        ),
+    ),
     "Inputs ": (
         _RELATIVE_INPUTS,
         lambda m: f"קלטים {_ltr(m.group(1))} משתמשים בנעילת זמן יחסית.{_relative_extra(m.group(2))}",
