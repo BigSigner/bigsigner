@@ -26,7 +26,14 @@ from ..psbt_check import check_loaded_psbt, iter_check_loaded_psbt
 from ..psbt_load import TOO_LARGE, UNREADABLE, SpecterParts, explain_not_psbt, is_binary_psbt, psbt_bytes, psbt_text
 from ..psbt_qr import psbt_qr_parts
 from ..address_search import AddressSearch, MAX_INDEX
-from ..psbt_view import account_line, describe_psbt, place_line
+from ..psbt_view import (
+    account_line,
+    btc_entry_text,
+    describe_psbt,
+    format_btc_plain,
+    parse_btc_sats,
+    place_line,
+)
 from ..psbt_review import ReviewError, review_psbt, sign_with
 from ..qr import PLAIN_QR_MAX, qr_matrix
 from ..session import (
@@ -59,7 +66,13 @@ from ..sdcard import (
 )
 from ..i18n import display, english_layout, has_hebrew, hebrew, hebrew_layout, language_name, set_language, t, translate_notice
 from ..licenses import NOTICES
-from ..settings_file import SettingsRejected, load_initial, save_language
+from ..settings_file import (
+    DEFAULT_HIGH_FEE_SATS,
+    SettingsRejected,
+    load_initial,
+    save_language,
+    save_settings,
+)
 from ..seedqr import compact_bytes
 from ..slip132 import display_form, label_of
 from ..ur import descriptor_ur_parts
@@ -78,6 +91,7 @@ from .gpg import GpgUI
 from .canvas import (
     BLUE,
     ELLIPSIS,
+    fit_ellipsis,
     GREEN,
     HEADER,
     HEIGHT,
@@ -552,7 +566,10 @@ class App:
         self.open_dropdown = None
         self.language = "en"
         self.saved_language = None
-        self._language_loaded = False
+        self.high_fee_sats = DEFAULT_HIGH_FEE_SATS
+        self.saved_high_fee_sats = None
+        self.fee_limit_text = ""
+        self._settings_loaded = False
         set_language("en")
         self.scan_kind = "key"
         self.qr_sequence = QrSequence()
@@ -682,6 +699,7 @@ class App:
             "wallet-type": self._wallet_type,
             "account": self._account,
             "settings": self._settings,
+            "fee-limit": self._fee_limit,
             "about": self._about,
             "licenses": self._licenses,
             "license": self._license,
@@ -1509,6 +1527,9 @@ class App:
         "psbt-error-ok": lambda self: self._close_psbt_error(),
         "dismiss-notice": lambda self: self.set_notice(""),
         "save-language": lambda self: self._save_language(),
+        "save-settings": lambda self: self._save_settings(),
+        "edit-fee-limit": lambda self: self._edit_fee_limit(),
+        "fee-limit-save": lambda self: self._save_fee_limit(),
         "external-known": lambda self: self._continue_loaded_multisig(),
         "verify-receive": lambda self: self._open_receive_check(),
         "receive-continue": lambda self: self._accept_receive_address(),
@@ -1687,6 +1708,8 @@ class App:
             self._edit_account(bytes.fromhex(action[len("account-edit-") :]))
         elif action.startswith("account-key-"):
             self._type_account(action[len("account-key-") :])
+        elif action.startswith("fee-limit-key-"):
+            self._type_fee_limit(action[len("fee-limit-key-") :])
         elif action.startswith("dropdown-pick-"):
             name, key = action[len("dropdown-pick-") :].rpartition("-")[::2]
             if name == "entropy-words":
@@ -2952,14 +2975,16 @@ class App:
         else:
             self.set_notice(message, error=error)
 
-    def _load_language_settings(self):
+    def _load_settings(self):
         """Read the card once. A missing file is created here and nowhere else."""
-        if self._language_loaded:
+        if self._settings_loaded:
             return
-        self._language_loaded = True
+        self._settings_loaded = True
         loaded = load_initial()
         self.language = loaded.language
-        self.saved_language = loaded.saved
+        self.saved_language = loaded.saved_language
+        self.high_fee_sats = loaded.high_fee_sats
+        self.saved_high_fee_sats = loaded.saved_high_fee_sats
         set_language(loaded.language)
         if loaded.error:
             self.set_error(loaded.error)
@@ -2967,6 +2992,14 @@ class App:
     def _language_dirty(self) -> bool:
         baseline = self.saved_language if self.saved_language is not None else "en"
         return self.language != baseline
+
+    def _fee_baseline(self) -> int:
+        if self.saved_high_fee_sats is None:
+            return DEFAULT_HIGH_FEE_SATS
+        return self.saved_high_fee_sats
+
+    def _settings_dirty(self) -> bool:
+        return self._language_dirty() or self.high_fee_sats != self._fee_baseline()
 
     def _choose_language(self, code: str, *, persist: bool):
         if code not in ("en", "he") or code == self.language:
@@ -2979,6 +3012,18 @@ class App:
     def _save_language(self):
         if self._language_dirty():
             self._write_language(self.language)
+
+    def _save_settings(self):
+        if not self._settings_dirty():
+            return
+        try:
+            save_settings(self.language, self.high_fee_sats)
+        except (SettingsRejected, SdError):
+            self.set_error("Could not save the settings.")
+            return
+        self.saved_language = self.language
+        self.saved_high_fee_sats = self.high_fee_sats
+        self.set_notice("Settings saved.")
 
     def _write_language(self, code: str):
         if code == self.saved_language:
@@ -3002,7 +3047,7 @@ class App:
 
     def _warning(self, frame: Frame):
         # This screen stays in English. The choice is remembered for the screens after Continue.
-        self._load_language_settings()
+        self._load_settings()
         with english_layout():
             self._paint_initial(frame)
 
@@ -4455,14 +4500,17 @@ class App:
         except SessionError as exc:
             self.set_error(str(exc))
 
-    def _account_textbox(self, frame: Frame, y: int, value: str, outline=LINE, left: int = MARGIN, right: int | None = None, enabled=True):
+    def _account_textbox(self, frame: Frame, y: int, value: str, outline=LINE, left: int = MARGIN, right: int | None = None, enabled=True, mark: bool = False):
         height = 64
         box = (left, y, WIDTH - MARGIN if right is None else right, y + height)
         frame.draw.rounded_rectangle(box, radius=14, fill=WHITE if enabled else LINE, outline=outline, width=2)
         face = font(TITLE_SIZE, mono=True)
         _left, top, _right, bottom = frame.draw.textbbox((0, 0), value or "0", font=face)
         text_y = y + (height - (bottom - top)) / 2 - top
-        frame.draw.text((box[0] + 20, text_y), value, font=face, fill=INK if enabled else MUTED)
+        origin = (box[0] + 20, text_y)
+        frame.draw.text(origin, value, font=face, fill=INK if enabled else MUTED)
+        if mark and value:
+            frame.mark(value, frame.draw.textbbox(origin, value, font=face))
         return box
 
     def _edit_account(self, fingerprint: bytes):
@@ -4550,7 +4598,7 @@ class App:
         self._account_pad(frame, save_y)
         frame.button(save_y, save_label, "account-save")
 
-    def _account_pad(self, frame: Frame, save_y: int):
+    def _account_pad(self, frame: Frame, save_y: int, prefix: str = "account-key", dot: bool = False):
         key_h = 64
         gap = 8
         width = (WIDTH - 2 * MARGIN - 2 * gap) // 3
@@ -4558,13 +4606,16 @@ class App:
         for row in ("123", "456", "789"):
             for index, digit in enumerate(row):
                 x = MARGIN + index * (width + gap)
-                self._account_key(frame, (x, y, x + width, y + key_h), digit, digit)
+                self._account_key(frame, (x, y, x + width, y + key_h), digit, digit, prefix)
             y += key_h + gap
-        self._account_key(frame, (MARGIN, y, MARGIN + width, y + key_h), "del", "backspace")
+        self._account_key(frame, (MARGIN, y, MARGIN + width, y + key_h), "del", "backspace", prefix)
         x = MARGIN + width + gap
-        self._account_key(frame, (x, y, x + width, y + key_h), "0", "0")
+        self._account_key(frame, (x, y, x + width, y + key_h), "0", "0", prefix)
+        if dot:
+            x = MARGIN + 2 * (width + gap)
+            self._account_key(frame, (x, y, x + width, y + key_h), ".", ".", prefix)
 
-    def _account_key(self, frame: Frame, box, label: str, key: str):
+    def _account_key(self, frame: Frame, box, label: str, key: str, prefix: str = "account-key"):
         fill = BLUE if key == "backspace" else WHITE
         text = WHITE if key == "backspace" else INK
         outline = None if key == "backspace" else LINE
@@ -4575,7 +4626,7 @@ class App:
         text_x = box[0] + (box[2] - box[0] - text_width) / 2
         text_y = box[1] + (box[3] - box[1] - (bottom - top)) / 2 - top
         frame.draw.text((text_x, text_y), label, font=face, fill=text)
-        frame.hit(box, f"account-key-{key}", label)
+        frame.hit(box, f"{prefix}-{key}", label)
 
     def _addresses(self, frame: Frame):
         if self._paint_address_scroll(frame):
@@ -5304,11 +5355,13 @@ class App:
         frame.header("Settings", "menu")
         y = frame.text("Language:", MARGIN, HEADER + 24, size=TITLE_SIZE)
         language = self._dropdown_field(frame, y + 8, "language", language_name(self.language))
+        y = frame.text("High-Fee Warning Limit (BTC):", MARGIN, language[3] + 16, size=TITLE_SIZE)
+        field = self._fee_limit_field(frame, y + 8)
         y = frame.button(
-            language[3] + 16,
+            field[3] + 16,
             "Save to SD Card",
-            "save-language",
-            enabled=self._language_dirty(),
+            "save-settings",
+            enabled=self._settings_dirty(),
         )
         y = frame.text("Network:", MARGIN, y + 8, size=TITLE_SIZE)
         names = {"main": "mainnet", "test": "testnet", "regtest": "regtest"}
@@ -5330,6 +5383,75 @@ class App:
                 (("main", "mainnet"), ("test", "testnet"), ("regtest", "regtest")),
                 self.session.network,
             )
+
+    def _fee_limit_field(self, frame: Frame, y: int):
+        height = 64
+        box = (MARGIN, y, WIDTH - MARGIN, y + height)
+        frame.draw.rounded_rectangle(box, radius=14, fill=WHITE, outline=LINE, width=2)
+        full = format_btc_plain(self.high_fee_sats)
+        face = font(TITLE_SIZE, mono=True)
+        shown = fit_ellipsis(frame.draw, full, face, box[2] - box[0] - 40)
+        _left, top, _right, bottom = frame.draw.textbbox((0, 0), shown, font=face)
+        text_y = y + (height - (bottom - top)) / 2 - top
+        origin = (box[0] + 20, text_y)
+        frame.draw.text(origin, shown, font=face, fill=INK)
+        frame.mark(shown, frame.draw.textbbox(origin, shown, font=face))
+        frame.hit(box, "edit-fee-limit", full)
+        return box
+
+    def _edit_fee_limit(self):
+        self.fee_limit_text = btc_entry_text(self.high_fee_sats)
+        self.go("fee-limit")
+
+    def _type_fee_limit(self, key: str):
+        current = self.fee_limit_text
+        if key == "backspace":
+            self.fee_limit_text = current[:-1]
+            return
+        if key == ".":
+            if "." in current:
+                return
+            self.fee_limit_text = (current or "0") + "."
+            return
+        if not key.isdigit():
+            return
+        if "." in current:
+            _whole, frac = current.split(".", 1)
+            if len(frac) >= 8:
+                return
+            draft = current + key
+        elif current in ("", "0"):
+            draft = key
+        else:
+            if len(current) >= 8:
+                return
+            draft = current + key
+        if parse_btc_sats(draft.rstrip(".")) is None:
+            return
+        self.fee_limit_text = draft
+
+    def _save_fee_limit(self):
+        text = self.fee_limit_text.rstrip(".")
+        if not text:
+            self.set_error("Enter a limit.")
+            return
+        sats = parse_btc_sats(text)
+        if sats is None:
+            self.set_error("The limit is too large.")
+            return
+        self.high_fee_sats = sats
+        self.back_one()
+
+    def _fee_limit(self, frame: Frame):
+        frame.header("High-Fee Warning Limit", "back")
+        y = frame.text("Limit (BTC)", MARGIN, HEADER + 16, size=TITLE_SIZE, fill=MUTED)
+        self._account_textbox(frame, y, self.fee_limit_text, outline=BLUE, mark=True)
+        save_y = HEIGHT - 100
+        if self.notice:
+            _face, _lines, _line_h, _pad, notice_top, _height = self._notice_layout(frame)
+            save_y = min(save_y, notice_top - 12 - frame.button_height("Use This Limit"))
+        self._account_pad(frame, save_y, prefix="fee-limit-key", dot=True)
+        frame.button(save_y, "Use This Limit", "fee-limit-save")
 
     def _about(self, frame: Frame):
         frame.header("About", "menu")
@@ -8364,6 +8486,7 @@ class App:
         self.psbt_view = describe_psbt(
             self.session, self.wallet_index, checked,
             output_info=self.psbt_output_info, accounts=self.psbt_accounts,
+            high_fee_sats=self.high_fee_sats,
         )
         self._psbt_heights = {}
         self._psbt_sheet = None

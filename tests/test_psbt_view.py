@@ -22,8 +22,11 @@ from bigsigner.psbt_view import (
     RBF_ONE,
     RECEIVE_CHANGE_ONE,
     describe_psbt,
+    btc_entry_text,
     format_btc,
+    format_btc_plain,
     format_duration,
+    parse_btc_sats,
     format_fee_rate,
     format_locktime,
     hex_lines,
@@ -91,6 +94,21 @@ def test_btc_amounts_are_strings_with_eight_decimal_places():
     assert format_btc(2_100_000_000_000_000) == "21,000,000.00000000"
     assert format_btc(0, bare_zero=True) == "0"
     assert format_btc(0) == "0.00000000"
+    assert format_btc_plain(100_000) == "0.00100000"
+    assert format_btc_plain(1) == "0.00000001"
+    assert format_btc_plain(2_100_000_000_000_000) == "21000000.00000000"
+    assert btc_entry_text(100_000) == "0.001"
+    assert btc_entry_text(0) == "0"
+    assert btc_entry_text(1) == "0.00000001"
+    assert parse_btc_sats("0.001") == 100_000
+    assert parse_btc_sats("0.00100000") == 100_000
+    assert parse_btc_sats("21000000.00000000") == 2_100_000_000_000_000
+    assert parse_btc_sats("21000000.00000001") is None
+    assert parse_btc_sats("21000001") is None
+    assert parse_btc_sats("0") == 0
+    assert parse_btc_sats("") is None
+    assert parse_btc_sats("0.000000001") is None
+    assert format_btc_plain(parse_btc_sats("0.001")) == "0.00100000"
     assert format_fee_rate(34, 10) == "3.40"
     assert format_fee_rate(3403, 1000) == "3.40"
     assert format_duration(512) == "8 minutes, 32 seconds"
@@ -162,6 +180,11 @@ def test_warnings_name_op_return_fee_locktime_and_rbf():
     assert view["fee"] == 150_000
     assert view["fee_high"] is True
     assert view["warnings"][0]["text"] == HIGH_FEE_WARNING
+    raised = describe_psbt(session, 0, costly, high_fee_sats=150_001)
+    assert raised["fee_high"] is False
+    assert all(item["text"] != HIGH_FEE_WARNING for item in raised["warnings"])
+    exact = describe_psbt(session, 0, costly, high_fee_sats=150_000)
+    assert exact["fee_high"] is True
 
     disabled = _psbt(session, sequence=0xFFFFFFFE)
     view = describe_psbt(session, 0, disabled)

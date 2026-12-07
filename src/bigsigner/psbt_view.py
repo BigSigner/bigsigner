@@ -61,9 +61,51 @@ RECEIVE_CHANGE_SOME = (
     "This is unusual, but mostly harmless."
 )
 HIGH_FEE_SATS = 100_000
+# 21000000.00000000 BTC, the whole supply, as an integer number of sats.
+MAX_BTC_SATS = 2_100_000_000_000_000
 SEARCH_WINDOW = 50
 SEQUENCE_DISABLED = 0xFFFFFFFE
 SEQUENCE_STANDARD = 0xFFFFFFFD
+
+
+def btc_digits(sats: int) -> tuple[str, str]:
+    """Whole digits and eight fractional digits. The whole part has at least one."""
+    digits = str(abs(int(sats))).zfill(9)
+    return digits[:-8], digits[-8:]
+
+
+def format_btc_plain(sats: int) -> str:
+    """BTC with eight decimal places and no thousands separators."""
+    whole, frac = btc_digits(sats)
+    return whole + "." + frac
+
+
+def btc_entry_text(sats: int) -> str:
+    """The keypad's text: the same digits, without trailing fractional zeros."""
+    whole, frac = btc_digits(sats)
+    frac = frac.rstrip("0")
+    return whole if not frac else whole + "." + frac
+
+
+def parse_btc_sats(text: str) -> int | None:
+    """Sats from a BTC string. None when it is not a value from 0 to the max.
+
+    The fractional part is padded to eight digits and joined to the whole part.
+    The result is one integer. A float is never involved.
+    """
+    if text.count(".") > 1:
+        return None
+    whole, dot, frac = text.partition(".")
+    if whole == "":
+        if not dot:
+            return None
+        whole = "0"
+    if not whole.isdigit() or len(frac) > 8 or (frac and not frac.isdigit()):
+        return None
+    sats = int(whole + frac.ljust(8, "0"))
+    if sats > MAX_BTC_SATS:
+        return None
+    return sats
 
 
 def format_btc(sats: int, *, bare_zero: bool = False) -> str:
@@ -72,8 +114,7 @@ def format_btc(sats: int, *, bare_zero: bool = False) -> str:
     if bare_zero and value == 0:
         return "0"
     sign = "-" if value < 0 else ""
-    digits = str(abs(value)).zfill(9)
-    whole, frac = digits[:-8], digits[-8:]
+    whole, frac = btc_digits(value)
     groups = []
     while whole:
         groups.append(whole[-3:])
@@ -222,7 +263,7 @@ def txid_rows(txid: str) -> list[str]:
     return [text[index : index + 16] for index in range(0, 64, 16)]
 
 
-def describe_psbt(session, wallet_index: int, psbt: PSBT, *, output_info=None, accounts=None) -> dict:
+def describe_psbt(session, wallet_index: int, psbt: PSBT, *, output_info=None, accounts=None, high_fee_sats: int = HIGH_FEE_SATS) -> dict:
     """Everything the Transaction Signing screen says about one checked PSBT."""
     wallet = session.wallets[wallet_index]
     accounts = dict(wallet.accounts if accounts is None else accounts)
@@ -247,7 +288,7 @@ def describe_psbt(session, wallet_index: int, psbt: PSBT, *, output_info=None, a
         transaction, [{}] * len(psbt.inputs), [{}] * len(psbt.outputs), wallet
     )
     locktime = int(transaction.locktime or 0)
-    warnings = _warnings(inputs, outputs, change_outputs, fee, locktime)
+    warnings = _warnings(inputs, outputs, change_outputs, fee, locktime, high_fee_sats)
     relative = [item["index"] for item in inputs if item["relative"]]
     txid = transaction.txid().hex()
     return {
@@ -264,7 +305,7 @@ def describe_psbt(session, wallet_index: int, psbt: PSBT, *, output_info=None, a
         "change_outputs": change_outputs,
         "fee": fee,
         "fee_rate": format_fee_rate(fee, vsize),
-        "fee_high": fee >= HIGH_FEE_SATS,
+        "fee_high": fee >= high_fee_sats,
         "locktime_label": _locktime_label(locktime, relative),
         "locktime_tone": "yellow" if locktime >= LOCKTIME_THRESHOLD else "grey",
         "relative_indexes": relative,
@@ -331,13 +372,13 @@ def _change_returns_to_spending_account(wallet, change_outputs: list[dict], acco
     return True
 
 
-def _warnings(inputs: list[dict], outputs: list[dict], change_outputs: list[dict], fee: int, locktime: int) -> list[dict]:
+def _warnings(inputs: list[dict], outputs: list[dict], change_outputs: list[dict], fee: int, locktime: int, high_fee_sats: int = HIGH_FEE_SATS) -> list[dict]:
     warnings = []
     if any(item["kind"] == "op_return" and item["amount"] for item in outputs):
         warnings.append({"text": OP_RETURN_VALUE_WARNING, "tone": "red"})
     elif any(item["kind"] == "op_return" for item in outputs):
         warnings.append({"text": OP_RETURN_WARNING, "tone": "yellow"})
-    if fee >= HIGH_FEE_SATS:
+    if fee >= high_fee_sats:
         warnings.append({"text": HIGH_FEE_WARNING, "tone": "red"})
     if locktime >= LOCKTIME_THRESHOLD:
         warnings.append({

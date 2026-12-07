@@ -7,7 +7,7 @@ from bigsigner.bidi import get_display
 from bigsigner.i18n import display, set_language, t, translate_notice
 from bigsigner.settings_file import KIND, load_initial, save_language
 from bigsigner.ui.app import App
-from bigsigner.ui.canvas import BODY_SIZE, HEADER, HEIGHT, MARGIN, WIDTH, Frame, Icons
+from bigsigner.ui.canvas import BODY_SIZE, ELLIPSIS, HEADER, HEIGHT, MARGIN, WIDTH, Frame, Icons, fit_ellipsis, font
 
 
 def _near_ink(image, x: int, y: int, radius: int = 12) -> bool:
@@ -47,8 +47,12 @@ def test_a_missing_file_is_created_in_english_on_the_initial_screen():
     saved = _read_settings()
     assert saved["kind"] == KIND
     assert saved["language"] == "en"
+    assert saved["highFeeLimitSats"] == 100_000
+    assert type(saved["highFeeLimitSats"]) is int
     assert app.language == "en"
     assert app.saved_language == "en"
+    assert app.high_fee_sats == 100_000
+    assert app.saved_high_fee_sats == 100_000
     assert app.notice == ""
     assert _one(app.texts, "Choose Language:")
     assert not any(item["text"] == "Remove SD Card" for item in app.texts)
@@ -84,7 +88,7 @@ def test_an_invalid_file_is_left_untouched():
 
 def test_a_later_save_refuses_a_bad_kind_and_a_missing_file():
     sdcard.mount_memory({"files": {}})
-    assert load_initial().saved == "en"
+    assert load_initial().saved_language == "en"
     sdcard.write_text("settings.json", json.dumps({"kind": "notes", "language": "en", "keep": 1}) + "\n")
     before = sdcard.read_bytes("settings.json")
     try:
@@ -121,24 +125,169 @@ def test_settings_save_keeps_other_keys_and_refuses_a_missing_file():
     assert _read_settings()["language"] == "en"
     app.render()
     assert _one(app.texts, "שפה:")
-    app._act("save-language")
+    app._act("save-settings")
     saved = _read_settings()
     assert saved["kind"] == KIND
     assert saved["language"] == "he"
     assert saved["keep"] == "yes"
-    assert app.notice == "Language saved."
+    assert saved["highFeeLimitSats"] == 100_000
+    assert app.notice == "Settings saved."
     app.render()
-    assert _one(app.texts, "השפה נשמרה.")
+    assert _one(app.texts, "ההגדרות נשמרו.")
 
     sdcard.delete_file("settings.json")
     app.saved_language = "en"
     app.language = "he"
     set_language("he")
-    app._act("save-language")
+    app._act("save-settings")
     assert not sdcard.file_exists("settings.json")
-    assert app.notice == "Could not save the language."
+    assert app.notice == "Could not save the settings."
     app.render()
-    assert _one(app.texts, "שמירת השפה נכשלה.")
+    assert _one(app.texts, "שמירת ההגדרות נכשלה.")
+
+
+def test_a_missing_fee_limit_stays_the_default_and_is_not_written_back():
+    raw = json.dumps({"kind": KIND, "language": "he"}, indent=2) + "\n"
+    sdcard.mount_memory({"files": {"settings.json": raw}})
+    app = App()
+    app.screen = "warning"
+    app.render()
+    assert sdcard.read_bytes("settings.json").decode("utf-8") == raw
+    assert app.language == "he"
+    assert app.high_fee_sats == 100_000
+    assert app.saved_high_fee_sats == 100_000
+    sdcard.write_text(
+        "settings.json",
+        json.dumps({"kind": KIND, "language": "en", "highFeeLimitSats": 250_000}) + "\n",
+    )
+    loaded = App()
+    loaded.screen = "warning"
+    loaded.render()
+    assert loaded.high_fee_sats == 250_000
+    assert loaded.saved_high_fee_sats == 250_000
+    loaded.screen = "settings"
+    loaded.render()
+    assert _one(loaded.texts, "0.00250000")
+
+
+def test_an_unusable_fee_limit_rejects_the_file_and_leaves_the_bytes():
+    raw = json.dumps({"kind": KIND, "language": "he", "highFeeLimitSats": 1.5}) + "\n"
+    sdcard.mount_memory({"files": {"settings.json": raw}})
+    app = App()
+    app.screen = "warning"
+    app.render()
+    assert sdcard.read_bytes("settings.json").decode("utf-8") == raw
+    assert app.language == "en"
+    assert app.saved_language is None
+    assert app.high_fee_sats == 100_000
+    assert app.notice == "Could not save the language."
+
+
+def test_the_fee_limit_is_edited_as_btc_and_saved_as_sats():
+    sdcard.mount_memory({"files": {}})
+    app = App()
+    app.screen = "warning"
+    app.render()
+    app.screen = "settings"
+    app.menu = False
+    image = app.render()
+    assert image.size == (WIDTH, HEIGHT)
+    assert max(item["box"][3] for item in app.texts) <= HEIGHT
+    _inside(app.texts)
+    number = _one(app.texts, "0.00100000")
+    field = next(hit["box"] for hit in app.hits if hit["action"] == "edit-fee-limit")
+    assert field[0] + 8 <= _box(number)[0] and _box(number)[2] <= field[2] - 8
+    network = _one(app.texts, "Network:")
+    assert _box(network)[1] > field[3] + 70
+    assert not any(hit["action"] == "save-settings" for hit in app.hits)
+
+    app._act("edit-fee-limit")
+    assert app.screen == "fee-limit"
+    assert app.fee_limit_text == "0.001"
+    app.render()
+    assert _one(app.texts, "0.001")
+    assert any(hit["action"] == "fee-limit-key-." for hit in app.hits)
+    _inside(app.texts)
+    assert max(item["box"][3] for item in app.texts) <= HEIGHT
+    for _ in range(5):
+        app._act("fee-limit-key-backspace")
+    assert app.fee_limit_text == ""
+    for key in "0.002":
+        app._act("fee-limit-key-" + key)
+    assert app.fee_limit_text == "0.002"
+    app._act("back")
+    assert app.screen == "settings"
+    assert app.high_fee_sats == 100_000
+
+    app._act("edit-fee-limit")
+    for _ in range(5):
+        app._act("fee-limit-key-backspace")
+    for key in "0.002":
+        app._act("fee-limit-key-" + key)
+    app._act("fee-limit-save")
+    assert app.screen == "settings"
+    assert app.high_fee_sats == 200_000
+    app.render()
+    assert _one(app.texts, "0.00200000")
+    save = next(hit["box"] for hit in app.hits if hit["action"] == "save-settings")
+    field = next(hit["box"] for hit in app.hits if hit["action"] == "edit-fee-limit")
+    assert save[1] > field[3]
+    assert _one(app.texts, "Network:")["box"][1] > save[3]
+    app._act("save-settings")
+    saved = _read_settings()
+    assert saved["highFeeLimitSats"] == 200_000
+    assert type(saved["highFeeLimitSats"]) is int
+    assert saved["language"] == "en"
+    app.render()
+    assert not any(hit["action"] == "save-settings" for hit in app.hits)
+
+    app._act("edit-fee-limit")
+    app.fee_limit_text = ""
+    for key in "21000000.00000000":
+        app._type_fee_limit(key)
+    assert app.fee_limit_text == "21000000.00000000"
+    app._type_fee_limit("1")
+    assert app.fee_limit_text == "21000000.00000000"
+    app.fee_limit_text = "2100000"
+    app._type_fee_limit("1")
+    assert app.fee_limit_text == "2100000"
+    app.fee_limit_text = "21000000"
+    app._act("fee-limit-save")
+    assert app.screen == "settings"
+    assert app.high_fee_sats == 2_100_000_000_000_000
+    app.render()
+    shown = _one(app.texts, "21000000.00000000")
+    assert _box(shown)[2] <= WIDTH - MARGIN
+
+
+def test_a_fee_limit_that_does_not_fit_ends_with_one_ellipsis():
+    from PIL import Image, ImageDraw
+
+    draw = ImageDraw.Draw(Image.new("RGB", (40, 40)))
+    face = font(32, mono=True)
+    shown = fit_ellipsis(draw, "21000000.00000000", face, 80)
+    assert shown.endswith(ELLIPSIS)
+    assert shown.count(ELLIPSIS) == 1
+    assert "..." not in shown
+    assert draw.textlength(shown, font=face) <= 80
+
+
+def test_the_hebrew_fee_limit_label_is_right_aligned():
+    set_language("he")
+    app = App()
+    set_language("he")
+    app.language = "he"
+    app.screen = "settings"
+    app.render()
+    full = t("High-Fee Warning Limit (BTC):")
+    parts = [item for item in app.texts if item["text"] and item["text"] in full]
+    assert parts
+    assert min(_box(item)[2] for item in parts) >= WIDTH - MARGIN - 8
+    number = _one(app.texts, "0.00100000")
+    field = next(hit["box"] for hit in app.hits if hit["action"] == "edit-fee-limit")
+    assert _box(number)[0] < field[0] + 40
+    assert max(item["box"][3] for item in app.texts) <= HEIGHT
+    _inside(app.texts)
 
 
 def test_no_card_stays_quiet_until_a_choice_fails_in_english():

@@ -27,6 +27,16 @@ LINE = (214, 218, 224)
 # Text cut off because it does not fit ends with this one character.
 ELLIPSIS = "\u2026"
 
+
+def fit_ellipsis(draw, text: str, face, width: int) -> str:
+    """The text, or its prefix plus …, so the drawn width stays within ``width``."""
+    if draw.textlength(text, font=face) <= width:
+        return text
+    cut = text
+    while cut and draw.textlength(cut + ELLIPSIS, font=face) > width:
+        cut = cut[:-1]
+    return (cut + ELLIPSIS) if cut else ELLIPSIS
+
 ROOT = Path(__file__).resolve().parents[1] / "resources"
 _FONTS: dict[tuple[str, int], ImageFont.FreeTypeFont] = {}
 _BASIC_FONTS: dict[tuple[str, int], ImageFont.FreeTypeFont] = {}
