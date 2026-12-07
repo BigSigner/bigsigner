@@ -233,7 +233,10 @@ def test_a_descriptor_scan_names_a_compact_seed(monkeypatch):
     app.scan_kind = "descriptor"
     scan(app, camera)
     assert app.screen == "load-error"
-    assert app.load_error == "This is a compact seed, not a wallet descriptor."
+    assert app.load_error == (
+        "This is a compact seed, not a wallet descriptor. "
+        "Scan the QR code, or load the file, on the Bitcoin Keys screen, not the Bitcoin Wallets screen."
+    )
 
 
 def test_a_message_scan_keeps_unicode_text(monkeypatch):

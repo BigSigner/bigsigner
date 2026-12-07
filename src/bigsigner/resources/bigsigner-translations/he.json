@@ -413,6 +413,7 @@
   "This PSBT is too large for this hardware wallet.": "PSBT זה גדול מדי לארנק חומרה זה.",
   "This transaction does not belong to this wallet.": "פקודת העברה זו אינה שייכת לארנק זה.",
   "This is a seed, not a wallet descriptor.": "אלה מילות מפתח, לא מתאר ארנק.",
+  "This is a compact seed, not a wallet descriptor. Scan the QR code, or load the file, on the Bitcoin Keys screen, not the Bitcoin Wallets screen.": "אלה מילות מפתח דחוסות, לא מתאר ארנק. יש לסרוק את קוד ה-QR, או לטעון את הקובץ, במסך מפתחות ביטקוין ולא במסך ארנקי ביטקוין.",
   "This is a transaction, not a wallet descriptor.": "זו פקודת העברה, לא מתאר ארנק.",
   "This is a key expression, not a wallet descriptor.": "זה ביטוי מפתח, לא מתאר ארנק.",
   "This archive contains a path outside the selected folder.": "ארכיון זה מכיל נתיב מחוץ לתיקייה שנבחרה.",

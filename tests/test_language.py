@@ -498,8 +498,12 @@ def test_remaining_screens_and_popups_are_hebrew():
         "Verify on the other hardware wallet that it participates in a multisig of exactly 2-of-2, "
         "and its first Receive Address is:"
     )
-    assert t("This is a compact seed, not a wallet descriptor.") == (
-        "אלה מילות מפתח דחוסות, לא מתאר ארנק."
+    assert t(
+        "This is a compact seed, not a wallet descriptor. "
+        "Scan the QR code, or load the file, on the Bitcoin Keys screen, not the Bitcoin Wallets screen."
+    ) == (
+        "אלה מילות מפתח דחוסות, לא מתאר ארנק. "
+        "יש לסרוק את קוד ה-QR, או לטעון את הקובץ, במסך מפתחות ביטקוין ולא במסך ארנקי ביטקוין."
     )
     assert t("This is a numeric seed, not an address.") == "אלה מילות מפתח מספריות, לא כתובת."
     assert t("This is a binary PSBT, not a seed, a key expression, or a wallet descriptor.") == (

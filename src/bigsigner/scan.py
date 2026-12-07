@@ -129,6 +129,11 @@ def wrong_type_message(kind: str, expect: str, source: str, network: str = "main
         return "This is a seed, not a wallet descriptor."
     if kind == "key" and expect == "descriptor":
         return "This is a key expression, not a wallet descriptor."
+    if kind == "compact-seed" and expect == "descriptor":
+        return (
+            "This is a compact seed, not a wallet descriptor. "
+            "Scan the QR code, or load the file, on the Bitcoin Keys screen, not the Bitcoin Wallets screen."
+        )
     expected = {
         "address": "an address",
         "descriptor": "a wallet descriptor",
