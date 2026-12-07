@@ -102,6 +102,52 @@ _PLACE_LINE = re.compile(r"^(Receive|Change) Address (?:#(\d+)|(\d+\u2026?))$")
 _LOCK_HEIGHT = re.compile(r"^Absolute Locktime: After block height (\d+)$")
 _LOCK_TIME = re.compile(r"^Absolute Locktime: (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} UTC)$")
 _MINE_HEIGHT = re.compile(r"^This transaction can be mined only after block height (\d+)\.$")
+_SCAN_THIS = re.compile(r"^This is (.+), not (.+)\.$")
+_SCAN_THAT = re.compile(
+    r"^That (QR code|file) ("
+    r"is not a seed, key expression or wallet descriptor|"
+    r"is not a wallet descriptor|"
+    r"is not a message signing command|"
+    r"is not a PSBT|"
+    r"is not an address|"
+    r"is a transaction, not a key|"
+    r"is empty|"
+    r"could not be read|"
+    r"is one part of a sequence\. Scan every part with the camera"
+    r")\.$"
+)
+_SCAN_FOUND = {
+    "a compact seed": "אלה מילות מפתח דחוסות",
+    "a numeric seed": "אלה מילות מפתח מספריות",
+    "a BSMS file": "זה קובץ BSMS",
+    "a binary PSBT": "זה PSBT בינארי",
+    "a legacy address": "זו כתובת מסוג ישן",
+    "a wrapped SegWit address": "זו כתובת סגוויט עטוף",
+    "an address": "זו כתובת",
+    "a seed": "אלה מילות מפתח",
+    "a key expression": "זה ביטוי מפתח",
+    "a transaction": "זו פקודת העברה",
+    "a wallet descriptor": "זה מתאר ארנק",
+    "a sign-message command": "זו פקודת חתימה על הודעה",
+    "something else": "זה משהו אחר",
+}
+_SCAN_EXPECTED = {
+    "a wallet descriptor": "מתאר ארנק",
+    "an address": "כתובת",
+    "a seed, a key expression, or a wallet descriptor": "מילות מפתח, ביטוי מפתח או מתאר ארנק",
+    "a message signing command": "פקודת חתימה על הודעה",
+    "a PSBT": "PSBT",
+    "a key": "מפתח",
+}
+_SCAN_THAT_REST = {
+    "is not a seed, key expression or wallet descriptor": "אינו מילות מפתח, ביטוי מפתח או מתאר ארנק",
+    "is not a wallet descriptor": "אינו מתאר ארנק",
+    "is not a message signing command": "אינו פקודת חתימה על הודעה",
+    "is not a PSBT": "אינו PSBT",
+    "is not an address": "אינו כתובת",
+    "is a transaction, not a key": "הוא פקודת העברה, לא מפתח",
+    "is empty": "ריק",
+}
 _LOCK_NOTE = re.compile(
     r"^Modern wallets often set a block-height locktime close to the current block height, "
     r"in order to discourage miners from rewriting recent blocks \(a\.k\.a\. reorgs\)\. "
@@ -360,6 +406,32 @@ def _delete_extra(matched: re.Match[str]) -> str | None:
 
 
 
+def _scan_expected(phrase: str) -> str | None:
+    parts = phrase.split()
+    if len(parts) == 3 and parts[0] == "a" and parts[2] == "address" and parts[1] in ("bc1", "tb1", "bcrt1"):
+        return f"כתובת {_ltr(parts[1])}"
+    return _SCAN_EXPECTED.get(phrase)
+
+
+def _scan_this(matched: re.Match[str]) -> str | None:
+    found = _SCAN_FOUND.get(matched.group(1))
+    expected = _scan_expected(matched.group(2))
+    if found is None or expected is None:
+        return None
+    return f"{found}, לא {expected}."
+
+
+def _scan_that(matched: re.Match[str]) -> str:
+    source = matched.group(1)
+    clause = matched.group(2)
+    if clause == "could not be read":
+        return "לא ניתן היה לקרוא את קוד ה-QR." if source == "QR code" else "לא ניתן היה לקרוא את הקובץ."
+    subject = "קוד QR זה" if source == "QR code" else "קובץ זה"
+    if clause == "is one part of a sequence. Scan every part with the camera":
+        return f"{subject} הוא חלק אחד מרצף. יש לסרוק את כל החלקים במצלמה."
+    return f"{subject} {_SCAN_THAT_REST[clause]}."
+
+
 _CHECK_STEP_PAIR = (_CHECK_STEP, lambda m: f"{_STEP_NAME[m.group(1)]} {m.group(2)} מתוך {m.group(3)}")
 _EXIT_STATUS_PAIR = (
     _EXIT_STATUS,
@@ -431,6 +503,8 @@ _HEBREW_PREFIX = {
             f"כדי להשלים פקודת העברה זו, {m.group(2)}-מתוך-{m.group(3)}."
         ),
     ),
+    "That QR": (_SCAN_THAT, _scan_that),
+    "That fi": (_SCAN_THAT, _scan_that),
     "The dec": _WRITTEN_FILE_PAIR,
     "The enc": _WRITTEN_FILE_PAIR,
     "The ind": (_INDEX_RANGE, lambda m: f"האינדקס חייב להיות בין 0 ל-{m.group(1)}."),
@@ -442,6 +516,7 @@ _HEBREW_PREFIX = {
         ),
     ),
     "This fi": _QR_GUIDE_PAIR,
+    "This is": (_SCAN_THIS, _scan_this),
     "This ke": _QR_GUIDE_PAIR,
     "This PS": (
         _PSBT_QR,

@@ -498,6 +498,33 @@ def test_remaining_screens_and_popups_are_hebrew():
         "Verify on the other hardware wallet that it participates in a multisig of exactly 2-of-2, "
         "and its first Receive Address is:"
     )
+    assert t("This is a compact seed, not a wallet descriptor.") == (
+        "אלה מילות מפתח דחוסות, לא מתאר ארנק."
+    )
+    assert t("This is a numeric seed, not an address.") == "אלה מילות מפתח מספריות, לא כתובת."
+    assert t("This is a binary PSBT, not a seed, a key expression, or a wallet descriptor.") == (
+        "זה PSBT בינארי, לא מילות מפתח, ביטוי מפתח או מתאר ארנק."
+    )
+    assert t("This is a legacy address, not a bc1 address.") == "זו כתובת מסוג ישן, לא כתובת \u202abc1\u202c."
+    assert t("This is a wrapped SegWit address, not a tb1 address.") == (
+        "זו כתובת סגוויט עטוף, לא כתובת \u202atb1\u202c."
+    )
+    assert t("This is a sign-message command, not a PSBT.") == "זו פקודת חתימה על הודעה, לא PSBT."
+    assert t("This is a seed, not a message signing command.") == "אלה מילות מפתח, לא פקודת חתימה על הודעה."
+    assert t("That QR code is not a seed, key expression or wallet descriptor.") == (
+        "קוד QR זה אינו מילות מפתח, ביטוי מפתח או מתאר ארנק."
+    )
+    assert t("That file is not a wallet descriptor.") == "קובץ זה אינו מתאר ארנק."
+    assert t("That QR code is a transaction, not a key.") == "קוד QR זה הוא פקודת העברה, לא מפתח."
+    assert t("That file is empty.") == "קובץ זה ריק."
+    assert t("That QR code could not be read.") == "לא ניתן היה לקרוא את קוד ה-QR."
+    assert t("That file is one part of a sequence. Scan every part with the camera.") == (
+        "קובץ זה הוא חלק אחד מרצף. יש לסרוק את כל החלקים במצלמה."
+    )
+    assert t("This is a seed, not a wallet descriptor.") == "אלה מילות מפתח, לא מתאר ארנק."
+    assert t("This is a singlesig wallet descriptor. Do you want to load both the wallet and the key, or only the key?").startswith(
+        "זה מתאר ארנק חד-חתימה"
+    )
     assert t("Encryption") == "הצפנה"
     assert t('Delete "notes.txt"?') == 'למחוק את "\u202anotes.txt\u202c"?'
     assert t("The wallet was added successfully.") == "הארנק נוסף בהצלחה."
