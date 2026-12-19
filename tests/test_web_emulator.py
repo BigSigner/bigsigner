@@ -415,6 +415,29 @@ assert.deepEqual(notices, ["Downloading a binary file."]);
     assert result.returncode == 0, result.stderr
 
 
+def test_the_page_loads_relative_assets_when_the_path_has_no_filename():
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is required to exercise the emulator base path")
+    page = Path("web/index.html").read_text(encoding="utf-8")
+    directory = "function emulatorDirectory(" + page.split("function emulatorDirectory(", 1)[1].split("(() => {", 1)[0]
+    script = '''
+const assert = require("node:assert/strict");
+''' + directory + '''
+assert.equal(emulatorDirectory("/bigsigner-emulator"), "/bigsigner-emulator/");
+assert.equal(emulatorDirectory("/bigsigner-emulator/"), "/bigsigner-emulator/");
+assert.equal(emulatorDirectory("/bigsigner-emulator/index.html"), "/bigsigner-emulator/");
+assert.equal(emulatorDirectory("/"), "/");
+assert.equal(emulatorDirectory("/index.html"), "/");
+'''
+    result = subprocess.run([node], input=script, text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    assert page.index("function emulatorDirectory(") < page.index('rel="icon" href="icon.png"')
+    assert "external-assets/jsqr/jsQR.js" in page
+    assert 'src="external-assets/jsqr/jsQR.js"' not in page
+    assert 'new URL("worker.js?load="' in page
+
+
 def test_the_static_page_reads_the_bundle_and_checks_downloads():
     page = Path("web/index.html").read_text(encoding="utf-8")
     worker = Path("web/worker.js").read_text(encoding="utf-8")

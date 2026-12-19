@@ -1,5 +1,24 @@
 <!doctype html>
 <meta charset="utf-8">
+<script>
+// A host may serve this page at /folder with no trailing slash. Relative URLs
+// would then resolve against the parent path. Treat that path as the folder.
+function emulatorDirectory(pathname) {
+  if (pathname.endsWith("/")) return pathname;
+  const slash = pathname.lastIndexOf("/");
+  const name = pathname.slice(slash + 1);
+  return name.includes(".") ? pathname.slice(0, slash + 1) : pathname + "/";
+}
+(() => {
+  const directory = emulatorDirectory(location.pathname);
+  const base = document.createElement("base");
+  base.href = directory;
+  document.head.appendChild(base);
+  // Write the decoder URL now. A relative script tag can be fetched before
+  // the base element is applied, which misses this folder.
+  document.write('<script src="' + directory + 'external-assets/jsqr/jsQR.js"' + '><\/script>');
+})();
+</script>
 <!--
   Hash query, so the seed is not sent to the server:
   #seed=word1,word2,...&descriptor=wpkh(...)&network=testnet
@@ -195,7 +214,6 @@
     </form>
   </aside>
 </div>
-<script src="external-assets/jsqr/jsQR.js"></script>
 <script>
 const panel = document.getElementById("panel");
 const panelWrap = document.getElementById("panel-wrap");
@@ -1167,7 +1185,7 @@ if (location.protocol === "file:") {
   showStatus("Open this page from a local web server.");
 } else {
   // The page and worker must agree on the raw QR transport.
-  worker = new Worker("worker.js?load=" + Date.now(), {type: "module"});
+  worker = new Worker(new URL("worker.js?load=" + Date.now(), document.baseURI), {type: "module"});
   worker.addEventListener("message", (event) => {
     const msg = event.data;
     if (msg.type === "progress") {
